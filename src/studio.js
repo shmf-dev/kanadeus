@@ -475,6 +475,8 @@ function brief() {
   return showBrief(job, step(), desk, noteLabel, () => changed(true))
 }
 $('brief').onclick = safe(brief)
+// For the desktop exporter.
+export const viewed = () => ({ selected, takes: job.takes })
 function acceptedPainting() {
   if (!job.accepted) return []
   const index = job.takes.findIndex(t => t.id === job.accepted)

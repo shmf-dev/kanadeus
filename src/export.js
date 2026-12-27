@@ -4,6 +4,7 @@ import { IkiPlayer } from '@ikijs/engine'
 import { poseAt, duration } from '../kit/src/acting.js'
 import { rehearse, extraScenes } from '../kit/src/dynamics.js'
 import { mp4, webm } from './media.js'
+import { census, mapper, writer } from './gif.js'
 import { $, tag, modal, download } from './ui.js'
 
 const longest = 4096
@@ -172,6 +173,27 @@ function spreader(width, height) {
   }
 }
 
+// Returns the rig's controls at any second of a scene.
+function actor(shot, scene) {
+  const pose = rehearse(shot.model, poseAt, duration, scene)
+  return (t) => {
+    const values = pose(t, shot.simulate)
+    return shot.model.parameters.map((p) => [p.id, values[p.id.slice(5)] ?? p.default])
+  }
+}
+function backdrop(width, height, background) {
+  const { canvas, ctx } = canvasOf(width, height, { alpha: false, willReadFrequently: true })
+  return {
+    read(source) {
+      ctx.fillStyle = background
+      ctx.fillRect(0, 0, width, height)
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(source, 0, 0, width, height)
+      return ctx.getImageData(0, 0, width, height).data
+    },
+  }
+}
+
 export async function saveImage(shot, { width, height }) {
   const art = await painter(shot.model, width, height)
   try {
@@ -188,13 +210,13 @@ export async function saveVideo(shot, { width, height, fps, scene, background, s
   // Both formats store color at half size.
   width = Math.max(2, Math.round(width / 2) * 2)
   height = Math.max(2, Math.round(height / 2) * 2)
-  const pose = rehearse(shot.model, poseAt, duration, scene)
+  const act = actor(shot, scene)
   const art = await painter(shot.model, width, height)
   const tracks = []
   try {
     const rate = width * height * fps
     const settings = { width, height, framerate: fps, latencyMode: 'quality' }
-    const flat = background && canvasOf(width, height, { alpha: false, willReadFrequently: true })
+    const flat = background && backdrop(width, height, background)
     const spread = !background && spreader(width, height)
     if (background)
       tracks.push(
@@ -211,18 +233,13 @@ export async function saveVideo(shot, { width, height, fps, scene, background, s
     const count = Math.round(duration * fps)
     for (let i = 0; i < count; i++) {
       if (signal?.aborted) throw stopped()
-      const values = pose(i / fps, shot.simulate)
-      art.draw(shot.model.parameters.map((p) => [p.id, values[p.id.slice(5)] ?? p.default]))
+      art.draw(act(i / fps))
       const time = { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) }
       const picture = (data, space) =>
         new VideoFrame(data, { format: 'I420', codedWidth: width, codedHeight: height, colorSpace: space, ...time })
       const key = i % (fps * 2) === 0
       if (background) {
-        flat.ctx.fillStyle = background
-        flat.ctx.fillRect(0, 0, width, height)
-        flat.ctx.drawImage(art.canvas, 0, 0)
-        const { data } = flat.ctx.getImageData(0, 0, width, height)
-        await tracks[0].add(picture(planes(data, width, height), colorSpace), key)
+        await tracks[0].add(picture(planes(flat.read(art.canvas), width, height), colorSpace), key)
       } else {
         const { color, alpha } = spread(art.canvas)
         await tracks[0].add(picture(planes(color, width, height), colorSpace), key)
@@ -243,6 +260,43 @@ export async function saveVideo(shot, { width, height, fps, scene, background, s
     return webm({ width, height, fps, colorSpace, chunks: chunks.map((c, i) => ({ ...c, alpha: mask[i].data })) })
   } finally {
     for (const t of tracks) t.close()
+    art.close()
+  }
+}
+
+// GIF times frames in hundredths of a second, so 20 per second is exact.
+const gif = { longest: 640, fps: 20 }
+export async function saveGif(shot, { scene, background, signal, progress }) {
+  const scale = Math.min(1, gif.longest / Math.max(shot.width, shot.height))
+  const width = Math.max(1, Math.round(shot.width * scale)),
+    height = Math.max(1, Math.round(shot.height * scale))
+  const act = actor(shot, scene)
+  // Drawing at twice the size keeps thin lines smooth.
+  const art = await painter(shot.model, width * 2, height * 2)
+  try {
+    const flat = backdrop(width, height, background)
+    const count = duration * gif.fps
+    const frame = async (i) => {
+      if (signal?.aborted) throw stopped()
+      art.draw(act(i / gif.fps))
+      const pixels = flat.read(art.canvas)
+      await breathe()
+      return pixels
+    }
+    const colors = census()
+    for (let i = 0; i < count; i += 5) {
+      colors.add(await frame(i))
+      progress?.((i / count) * 0.15)
+    }
+    const palette = colors.palette(255, [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16)))
+    const map = mapper(palette)
+    const file = writer(width, height, palette, 100 / gif.fps)
+    for (let i = 0; i < count; i++) {
+      file.add(map(await frame(i), width))
+      progress?.(0.15 + (0.85 * (i + 1)) / count)
+    }
+    return file.finish()
+  } finally {
     art.close()
   }
 }
@@ -269,7 +323,7 @@ export function showExport(shot) {
     ...extraScenes(shot.model).map((id) => [id.slice(6).replaceAll('_', ' '), id]),
   ])
   const rate = choice('Frames per second', [['60', 60], ['30', 30]])
-  const color = tag('label', 'MP4 background', 'row')
+  const color = tag('label', 'MP4 and GIF background', 'row')
   const background = document.createElement('input')
   background.type = 'color'
   background.value = '#ffffff'
@@ -319,11 +373,12 @@ export function showExport(shot) {
     size.row, scene.row, rate.row, color,
     button('Save scene as MP4', '.mp4', (o) => saveVideo(shot, { ...o, background: background.value }), 'primary'),
     button('Save transparent scene as WebM', '.webm', (o) => saveVideo(shot, o)),
+    button('Save scene as GIF', '.gif', (o) => saveGif(shot, { ...o, background: background.value })),
     button('Save this pose as transparent PNG', '.png', (o) => saveImage(shot, o))
   )
   modal(
     'Save image or video',
-    'The scene lasts ' + duration + ' seconds and has no sound. MP4 plays almost anywhere. WebM keeps the background transparent for OBS and browsers.',
+    'The scene lasts ' + duration + ' seconds and has no sound. MP4 plays almost anywhere. WebM keeps the background transparent for OBS and browsers. GIF is a small loop, up to ' + gif.longest + ' pixels at ' + gif.fps + ' frames per second.',
     fields, bar, status, stop
   )
 }

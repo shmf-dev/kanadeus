@@ -118,15 +118,20 @@ try {
     version: 1, name: 'Square', canvas: { width: 256, height: 320 },
     parameters: [{ id: 'ParamAngleX', name: 'Turn', min: -30, max: 30, default: 0 }],
     textures: [{ source: shape }],
-    parts: [{ id: 'base', width: 256, height: 320, order: 0, color: [1, 1, 1, 1], transform: { x: 0, y: 0 },
+    parts: [{ id: 'z_back', width: 256, height: 320, order: 0, color: [1, 1, 1, 1], transform: { x: 0, y: 0 },
       texture: { index: 0, uv: { x: 0, y: 0, width: 1, height: 1 } },
-      bindings: [{ parameter: 'ParamAngleX', channel: 'translateX', from: -60, to: 60 }] }],
+      bindings: [{ parameter: 'ParamAngleX', channel: 'translateX', from: -60, to: 60 }] },
+      { id: 'a_front', width: 20, height: 20, order: 1, color: [0, 0, 1, 1], transform: { x: 0, y: -120, opacity: 0.5 } }],
     motions: { Rehearsal: [{ description: 'Test', duration: 10, fadeIn: 0, fadeOut: 0,
       curves: [{ parameter: 'ParamAngleX', interpolation: 'linear', keys: [[0, -30], [5, 30], [10, -30]] }] }] },
   }
   if (await page.locator('#modal[open]').count()) await page.click('#close')
   // Importing by hand asks before it withdraws the agent's request.
   await page.evaluate(() => { window.confirm = () => true })
+  const layer = (name) => ({ name, x: 0, y: 0, w: 256, h: 320, png: shape })
+  const stack = { format: 'kanadeus-layers-1', painting: shape, layers: [layer('a_front.png'), layer('z_back.png')] }
+  await page.setInputFiles('#inputProof', { name: 'square.layers.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(stack)) })
+  await page.waitForFunction(() => document.querySelector('#inventoryInfo').textContent.includes('2 painted layers'))
   await page.setInputFiles('#inputProof', { name: 'square.iki', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rig)) })
   await page.waitForSelector('#play')
   await page.click('#rest')
@@ -135,11 +140,22 @@ try {
     el.dispatchEvent(new Event('input'))
   })
   await page.click('#download')
+  await page.getByText('Save layered PSD', { exact: true }).click()
+  const psd = await onDisk('square.psd')
+  assert.equal(psd.toString('latin1', 0, 4), '8BPS')
+  assert.deepEqual([psd.readUInt32BE(14), psd.readUInt32BE(18), psd.readInt16BE(42)], [320, 256, -2])
+  // The painting lists its layers by name. The file must follow the rig, back to front.
+  const spots = ['z_back', 'a_front'].map((name) => psd.indexOf(Buffer.from('8BIMnorm', 'latin1'), psd.indexOf(name) - 80))
+  assert.ok(spots[0] > 0 && spots[0] < spots[1], 'Layers are out of order')
+  assert.deepEqual(spots.map((i) => psd[i + 8]), [255, 128])
   await page.getByText('Save image or video', { exact: true }).click()
   await page.locator('.export select').last().selectOption('30')
   async function exported(label, name, type) {
     await page.getByText(label, { exact: true }).click()
     await page.waitForFunction((n) => document.querySelector('.export ~ p').textContent.startsWith('Saved ' + n), name, { timeout: 60000 })
+    return 'data:' + type + ';base64,' + (await onDisk(name)).toString('base64')
+  }
+  async function onDisk(name) {
     const file = path.join(files, name)
     // The page finishes before the download reaches the disk.
     const size = () => (fs.existsSync(file) ? fs.statSync(file).size : 0)
@@ -147,7 +163,7 @@ try {
       last = size()
       await new Promise((r) => setTimeout(r, 100))
     }
-    return 'data:' + type + ';base64,' + fs.readFileSync(file, 'base64')
+    return fs.readFileSync(file)
   }
   const probe = (data, times) => page.evaluate(async ([data, times]) => {
     const video = times.length > 0
@@ -198,13 +214,27 @@ try {
       assert.equal(frame.corner[3], alpha, name)
     })
   }
+  const loop = await page.evaluate(async (data) => {
+    const decoder = new ImageDecoder({ data: await (await fetch(data)).arrayBuffer(), type: 'image/gif' })
+    await decoder.tracks.ready
+    const { frameCount, repetitionCount } = decoder.tracks.selectedTrack
+    const { image } = await decoder.decode({ frameIndex: 100 })
+    const c = new OffscreenCanvas(image.displayWidth, image.displayHeight)
+    const g = c.getContext('2d')
+    g.drawImage(image, 0, 0)
+    const row = g.getImageData(0, 160, c.width, 1).data
+    const red = [...Array(c.width).keys()].filter((x) => row[x * 4] > 150 && row[x * 4 + 1] < 100)
+    return { frameCount, forever: repetitionCount === Infinity, time: image.timestamp, left: red[0], right: red.at(-1), corner: [...g.getImageData(1, 1, 1, 1).data] }
+  }, await exported('Save scene as GIF', 'square.gif', 'image/gif'))
+  near(loop, 138)
+  assert.deepEqual([loop.frameCount, loop.forever, loop.time, loop.corner], [200, true, 5e6, [255, 255, 255, 255]])
   // Closing the panel stops the work and leaves no file.
   await page.getByText('Save scene as MP4', { exact: true }).click()
   await page.click('#close')
   await page.waitForFunction(() => /Stopped/.test(document.querySelector('.export ~ p').textContent))
   assert.equal(fs.readdirSync(files).filter((f) => f.endsWith('.mp4')).length, 1)
   assert.deepEqual(errors, [])
-  console.log('PASS · a pose and its scene export as PNG, MP4 and transparent WebM with exact timing')
+  console.log('PASS · a pose and its scene export as PNG, MP4, GIF and transparent WebM with exact timing, and the painting as a layered PSD')
 
   // The lesson exercises video decoding and the animation loop.
   const film = await page.evaluate(() => new Promise((resolve) => {

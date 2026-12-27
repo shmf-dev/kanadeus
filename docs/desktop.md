@@ -34,7 +34,15 @@ Open a rig, choose **Export**, then **Save image or video**. This is only in the
 | --- | --- |
 | PNG | The pose on screen, with a transparent background. |
 | MP4 (H.264) | The ten second scene over a color you choose. Plays almost anywhere. |
+| GIF | A small endless loop over the same color, up to 640 pixels at 20 frames per second. |
 | WebM (VP9) | The same scene with a transparent background, for OBS and browsers. Many video editors ignore its transparency. |
+
+**Export** also offers **Save layered PSD** when the painting came with its layers. It opens in GIMP and other editors that read PSD.
+
+- Layers keep the painting's own pixels, names and positions. The rig sets their order and resting opacity.
+- Closed eyelids and other alternate drawings are included but hidden.
+- Irises and similar parts get an editable layer mask.
+- The rig's motion is not in the file. A mouth painted open stays open, although the rig closes it at rest.
 
 Every frame is drawn by time, so a slow computer takes longer but drops nothing. The physics button on the desk also applies to the video. There is no sound. The encoder is part of Electron, so nothing leaves the jail.
 
