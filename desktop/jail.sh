@@ -13,7 +13,6 @@ flock --nonblock 9 || { echo "Kanadeus is already open with this library." >&2; 
 
 args=(
   --unshare-all --die-with-parent --new-session --cap-drop ALL --clearenv
-  --hostname kanadeus
   --proc /proc --dev /dev --tmpfs /tmp --perms 0700 --dir /tmp/run --perms 0700 --dir /tmp/state
   --ro-bind /nix/store /nix/store
   --ro-bind-try /etc/localtime /etc/localtime
@@ -28,6 +27,7 @@ args=(
   --setenv XDG_CACHE_HOME /tmp/state
   --setenv XDG_DATA_HOME /tmp/state
   --setenv XDG_STATE_HOME /tmp/state
+  --setenv XDG_DATA_DIRS "${KANADEUS_ICONS:-/usr/share}"
   --setenv KANADEUS_HOME "$library"
   --setenv KANADEUS_FILES "$files"
   --setenv FONTCONFIG_FILE "${FONTCONFIG_FILE:-/etc/fonts/fonts.conf}"
@@ -50,9 +50,10 @@ fi
 socket=${WAYLAND_DISPLAY:-}
 [ -z "$socket" ] || [ "${socket#/}" != "$socket" ] || socket=$XDG_RUNTIME_DIR/$socket
 if [ -n "$socket" ] && [ -S "$socket" ]; then
-  args+=(--ro-bind "$socket" /tmp/run/wayland-0 --setenv WAYLAND_DISPLAY wayland-0 --setenv XDG_SESSION_TYPE wayland)
+  args+=(--hostname kanadeus --ro-bind "$socket" /tmp/run/wayland-0 --setenv WAYLAND_DISPLAY wayland-0 --setenv XDG_SESSION_TYPE wayland)
 elif [ -n "${DISPLAY:-}" ]; then
   echo "Kanadeus: no Wayland session found. X11 weakens the isolation between windows." >&2
+  # X11 looks up its access key by computer name, so that name stays visible.
   number=${DISPLAY#*:}
   number=${number%%.*}
   args+=(--ro-bind "/tmp/.X11-unix/X$number" "/tmp/.X11-unix/X$number" --setenv DISPLAY ":$number")

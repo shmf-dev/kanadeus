@@ -16,6 +16,8 @@
   gyre-fonts,
   noto-fonts-cjk-sans,
   noto-fonts-color-emoji,
+  adwaita-icon-theme,
+  hicolor-icon-theme,
 }:
 
 let
@@ -115,6 +117,11 @@ let
       util-linux
     ];
     runtimeEnv.FONTCONFIG_FILE = fonts;
+    # Icons for the file dialogs.
+    runtimeEnv.KANADEUS_ICONS = lib.makeSearchPath "share" [
+      adwaita-icon-theme
+      hicolor-icon-theme
+    ];
     text = builtins.readFile ./common.sh + builtins.readFile ./jail.sh;
   };
 
