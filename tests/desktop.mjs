@@ -85,6 +85,20 @@ try {
   await page.waitForFunction(() => /Reading the brief/.test(document.querySelector('#detail').textContent))
   console.log('PASS · a commission reaches the library and the agent’s progress comes back without a server')
 
+  // Electron has no prompt(), so renaming must not depend on one.
+  if (await page.locator('#modal[open]').count()) await page.click('#close')
+  await page.click('#library')
+  await page.getByText('Rename', { exact: true }).click()
+  await page.getByLabel('Character name').fill('Not this')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('.shelfRow').getByText('Not this').count(), 0)
+  await page.getByText('Rename', { exact: true }).click()
+  await page.getByLabel('Character name').fill('Mina')
+  await page.keyboard.press('Enter')
+  await page.locator('.shelfRow strong', { hasText: 'Mina' }).waitFor()
+  await page.click('#close')
+  console.log('PASS · a character can be renamed')
+
   // Downloads stay in the exchange folder and never replace a file.
   await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }) })
   fs.writeFileSync(path.join(files, 'proof.txt'), 'keep me')

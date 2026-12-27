@@ -2211,7 +2211,8 @@ dialog:has(.shelf) {
 .shelfActions {
   margin-bottom: 14px;
 }
-.shelfActions input {
+.shelfActions input,
+.renameRow input {
   min-width: 0;
   flex: 1;
   font: inherit;
@@ -2231,6 +2232,13 @@ dialog:has(.shelf) {
 }
 .shelfRow + .shelfRow {
   border-top: 1px solid var(--line);
+}
+.renameRow {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  align-items: center;
+  padding: 22px 7px 22px 3px;
 }
 .shelfRow > .link {
   margin-right: 7px;

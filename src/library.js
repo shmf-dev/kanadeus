@@ -264,20 +264,50 @@ export function createLibrary({ current, showJob, deliver, flush, onProgress, le
         pick.append(caption)
         const rename = action(
           'Rename',
-          async () => {
-            const value = prompt('Character name', row.title)?.trim()
-            if (!value || value === row.title) return
-            try {
-              const updated = await api('rename', { id: row.id, title: value, version: row.version })
-              if (row.id === item.id) set(updated)
-              Object.assign(row, updated)
+          () => {
+            // An editor in the row works where the page cannot open a prompt.
+            const field = tag('input', '')
+            field.value = row.title
+            field.setAttribute('aria-label', 'Character name')
+            const back = () => {
               render()
-            } catch (e) {
-              warning.textContent = e.message
+              results.querySelector('[data-rename="' + row.id + '"]')?.focus()
             }
+            const save = safe(async () => {
+              const value = field.value.trim()
+              if (value && value !== row.title)
+                try {
+                  const updated = await api('rename', { id: row.id, title: value, version: row.version })
+                  if (row.id === item.id) set(updated)
+                  Object.assign(row, updated)
+                  warning.textContent = ''
+                } catch (e) {
+                  warning.textContent = e.message
+                  return
+                }
+              back()
+            })
+            const form = tag('form', '', 'renameRow')
+            const cancel = tag('button', 'Cancel', 'link')
+            cancel.type = 'button'
+            cancel.onclick = back
+            form.append(field, tag('button', 'Save', 'secondary'), cancel)
+            form.onsubmit = (e) => {
+              e.preventDefault()
+              save()
+            }
+            // Escape leaves the field, not the library.
+            form.onkeydown = (e) => {
+              if (e.key !== 'Escape') return
+              e.preventDefault()
+              back()
+            }
+            card.replaceChildren(form)
+            field.select()
           },
           'link'
         )
+        rename.dataset.rename = row.id
         rename.disabled = !!row.broken || (row.id === item.id && row.version !== item.version)
         card.append(pick, rename)
         views.push(card)
