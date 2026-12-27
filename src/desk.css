@@ -1392,6 +1392,10 @@ dialog:has(.retouchProof) {
 #checkpoint select { flex: 1 1 190px; width: 0 }
 #review.guided.receiving #reviewTools { order: 2 }
 #review.previewing #checkpoint, #review.previewing #log { display: none }
+/* Scrolling lands on whole pixels. Keep the note clear of the window's edge. */
+#note {
+  scroll-margin-block: 12px;
+}
 #note::placeholder {
   color: var(--muted);
 }
