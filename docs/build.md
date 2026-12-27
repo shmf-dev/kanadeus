@@ -35,6 +35,7 @@ The build writes the Windows ZIP and its SHA-256 checksum to `dist/`. Open `dist
 | [commission.svg](commission.svg) | Shows what the client and agent exchange. The build embeds the README diagram in the offline setup guide. |
 | [local/worker](../local/worker/) | The ticket runner added to PC orders |
 | [scripts/build.mjs](../scripts/build.mjs) | Bundles the studio and the server, then packages the Windows files and notices |
+| [desktop](../desktop/) | Isolated Electron prototype for NixOS. See [its guide](desktop.md). |
 | [tests/beta.mjs](../tests/beta.mjs) | Runs both workspaces against synthetic inputs in a temporary test library |
 
 The build removes the `.in` suffix from the two agent instruction templates when preparing a work folder. Keep the opening of [kit/README.md](../kit/README.md) in sync with [kit/START.md](../kit/START.md). The PC library substitutes [its own setup steps](../kit/LOCAL.md) there.

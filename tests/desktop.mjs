@@ -1,0 +1,124 @@
+// Runs inside the jail. See desktop/test.nix.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+
+const [electronPath, appPath, playwright, base, home] = process.argv.slice(2)
+const { _electron } = createRequire(import.meta.url)(playwright)
+const { KANADEUS_HOME: library, KANADEUS_FILES: files } = process.env
+
+// 1. The limits hold for any process in the jail, before trusting the app.
+const denied = (label, action) => assert.throws(action, (e) => /ENOENT|EROFS|EACCES|EPERM/.test(e.code), label)
+denied('private file', () => fs.readFileSync(path.join(base, 'private.txt')))
+denied('link out of the exchange folder', () => fs.readFileSync(path.join(files, 'link.txt')))
+denied('write to the store', () => fs.writeFileSync('/nix/store/kanadeus-test', ''))
+denied('write to the app', () => fs.writeFileSync(path.join(appPath, 'main.js'), ''))
+for (const file of ['/etc/passwd', '/etc/shadow', '/run/user', '/run/dbus', '/nix/var', '/root', home + '/.ssh', home + '/.config'])
+  assert.ok(!fs.existsSync(file), file + ' should not exist')
+const status = fs.readFileSync('/proc/self/status', 'utf8')
+assert.match(status, /CapEff:\s+0+\n/)
+assert.match(status, /CapBnd:\s+0+\n/)
+assert.match(status, /NoNewPrivs:\s+1/)
+assert.ok(fs.readdirSync('/proc').filter((s) => /^\d+$/.test(s)).length < 10, 'Other processes are visible')
+assert.deepEqual(Object.keys(os.networkInterfaces()).filter((n) => n !== 'lo'), [])
+await assert.rejects(new Promise((resolve, reject) =>
+  net.connect({ host: '1.1.1.1', port: 443, timeout: 3000 }, resolve).on('error', reject)))
+assert.equal(fs.statSync(library).mode & 0o777, 0o700)
+console.log('PASS · the jail hides home, other processes and the network, with no privileges to gain')
+
+// 2. The real app works within those limits.
+const app = await _electron.launch({ executablePath: electronPath, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', appPath], env: { ...process.env }, chromiumSandbox: true, timeout: 40000 })
+let output = ''
+app.process().stdout.on('data', (d) => (output += d))
+app.process().stderr.on('data', (d) => (output += d))
+try {
+  const page = await app.firstWindow()
+  page.setDefaultTimeout(15000)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.waitForSelector('body[data-ready]')
+  assert.equal(page.url().split('#')[0], 'kanadeus://studio/')
+  assert.deepEqual(await page.evaluate(() => [typeof require, typeof process, typeof module]), ['undefined', 'undefined', 'undefined'])
+  assert.ok(!app.process().spawnargs.some((a) => a.includes('no-sandbox')), 'Chromium must keep its own sandbox')
+
+  // The page process has its own sandbox inside the jail.
+  const pid = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getOSProcessId())
+  const renderer = fs.readFileSync('/proc/' + pid + '/status', 'utf8')
+  assert.match(renderer, /Seccomp:\s+2/)
+  assert.ok(renderer.match(/NSpid:(.*)/)[1].trim().split(/\s+/).length > 1, 'The page shares the app’s process namespace')
+  console.log('PASS · the page runs in Chromium’s own sandbox and has no Node access')
+
+  assert.equal(await page.evaluate(() => fetch('https://example.com').then(() => 'reached', () => 'blocked')), 'blocked')
+  assert.equal(await page.evaluate(() => fetch('/api/list', { method: 'POST', body: '{}' }).then((r) => r.status)), 403)
+  assert.equal(await page.evaluate(() => fetch('/../main.js').then((r) => r.status)), 404)
+  assert.equal(await page.evaluate(() => window.open('https://example.com')), null)
+
+  // WebGL drives every rig. This run uses software rendering, so check a real GPU by hand.
+  const gl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  assert.ok(gl, 'WebGL2 is unavailable')
+
+  // Save through the interface and read it back from the library on disk.
+  if (await page.locator('#modal[open]').count()) await page.click('#close')
+  const png = Buffer.from(await page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = 512
+    c.height = 640
+    const g = c.getContext('2d')
+    g.fillStyle = '#b86745'
+    g.fillRect(90, 100, 332, 450)
+    return c.toDataURL().split(',')[1]
+  }), 'base64')
+  await page.setInputFiles('#inputArt', { name: 'Test shape.png', mimeType: 'image/png', buffer: png })
+  await page.waitForFunction(() => /Saved in library/.test(document.querySelector('#saveState').textContent))
+  await page.click('#prepare')
+  await page.getByText('Copy request', { exact: true }).waitFor()
+  const work = await page.textContent('#content code.workFolder')
+  assert.ok(work.startsWith(library + '/'))
+  assert.ok(fs.readFileSync(path.join(work, 'reference.png')).equals(png))
+  const { ticket } = JSON.parse(fs.readFileSync(path.join(work, 'session.json'), 'utf8'))
+  const begin = spawnSync(process.execPath, ['studio.mjs', 'begin', ticket], { cwd: work, encoding: 'utf8' })
+  assert.equal(begin.status, 0, begin.stderr)
+  await page.waitForFunction(() => /Reading the brief/.test(document.querySelector('#detail').textContent))
+  console.log('PASS · a commission reaches the library and the agent’s progress comes back without a server')
+
+  // Downloads stay in the exchange folder and never replace a file.
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0 }) })
+  fs.writeFileSync(path.join(files, 'proof.txt'), 'keep me')
+  await page.evaluate(() => {
+    for (const name of ['proof.txt', '../../escape.txt']) {
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob(['new']))
+      a.download = name
+      a.click()
+    }
+  })
+  const saved = () => fs.readdirSync(files).filter((f) => f.endsWith('.txt') && f !== 'link.txt')
+  for (let i = 0; saved().length < 3 && i < 50; i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal(saved().length, 3, saved().join())
+  assert.equal(fs.readFileSync(path.join(files, 'proof.txt'), 'utf8'), 'keep me')
+  assert.deepEqual(errors, [])
+  assert.deepEqual(fs.readdirSync(base).sort(), ['files', 'library'], 'Nothing may appear beside the two folders')
+  console.log('PASS · downloads stay in the exchange folder and existing files survive')
+
+  // The lesson exercises video decoding and the animation loop.
+  const film = await page.evaluate(() => new Promise((resolve) => {
+    const video = document.createElement('video')
+    video.muted = true
+    video.oncanplay = () => resolve('ready')
+    video.onerror = () => resolve('error ' + video.error?.message)
+    setTimeout(() => resolve('timeout'), 8000)
+    video.src = JSON.parse(document.getElementById('resources').textContent).lesson.film
+  }))
+  assert.equal(film, 'ready')
+  console.log('PASS · WebGL2 and the lesson film play')
+  console.log('Left in the exchange folder: ' + fs.readdirSync(files).join(', '))
+} catch (e) {
+  console.error(output)
+  throw e
+} finally {
+  await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+}

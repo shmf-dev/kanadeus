@@ -120,3 +120,26 @@ const filename = 'Kanadeus-v' + tag + '-Windows.zip'
 fs.writeFileSync('dist/' + filename, zip)
 fs.writeFileSync('dist/' + filename + '.sha256', sha(zip) + '  ' + filename + '\n')
 console.log(filename, zip.length + ' bytes', sha(zip))
+
+// Prototype desktop shell. Electron itself comes from the Nix package.
+const desktop = 'dist/desktop'
+fs.mkdirSync(desktop, { recursive: true })
+const { outputFiles } = await build({
+  entryPoints: ['desktop/main.ts'],
+  external: ['electron'],
+  define: { AGENT_TOOLS: 'agentTools' },
+  banner: { js: 'const agentTools=' + JSON.stringify(local) },
+  platform: 'node',
+  format: 'esm',
+  target: 'node24',
+  bundle: true,
+  write: false,
+  legalComments: 'inline',
+})
+fs.writeFileSync(desktop + '/main.js', outputFiles[0].contents)
+fs.writeFileSync(desktop + '/Studio.html', html)
+fs.writeFileSync(
+  desktop + '/package.json',
+  pretty({ name: 'kanadeus', productName: 'Kanadeus', version: pkg.version, type: 'module', main: 'main.js' })
+)
+for (const file of [...notices, 'ARTWORK.md']) fs.copyFileSync(file, desktop + '/' + file)

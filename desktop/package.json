@@ -1,0 +1,14 @@
+{
+  "name": "kanadeus-desktop",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "electron": "45.8.2",
+    "typescript": "5.9.3"
+  }
+}
