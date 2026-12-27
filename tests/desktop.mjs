@@ -136,11 +136,14 @@ try {
   await page.waitForFunction(() => document.querySelector('#inventoryInfo').textContent.includes('2 painted layers'))
   await page.setInputFiles('#inputProof', { name: 'square.iki', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rig)) })
   await page.waitForSelector('#play')
-  await page.click('#rest')
-  await page.locator('#scrub').evaluate((el) => {
+  // Moving the timeline must work at once, while the idle motion still runs.
+  if (await page.getAttribute('#idle', 'aria-pressed') !== 'true') await page.click('#idle')
+  assert.equal(await page.getAttribute('#idle', 'aria-pressed'), 'true')
+  assert.equal(await page.locator('#scrub').evaluate((el) => {
     el.value = 5
     el.dispatchEvent(new Event('input'))
-  })
+    return el.value
+  }), '5', 'The timeline jumped')
   await page.click('#download')
   await page.getByText('Save layered PSD', { exact: true }).click()
   const psd = await onDisk('square.psd')

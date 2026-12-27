@@ -315,8 +315,10 @@ $('play').onclick = () => {
 }
 $('rest').onclick = reset
 $('scrub').oninput = (e) => {
+  // Stopping the idle motion resets the slider, so read it first.
+  const at = +e.target.value
   stop()
-  seek(+e.target.value)
+  seek(at)
 }
 export async function load(asset, { frame = null, reference = null } = {}) {
   const wasIdle = live.running()
