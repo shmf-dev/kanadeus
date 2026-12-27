@@ -97,8 +97,10 @@ try {
     }
   })
   const saved = () => fs.readdirSync(files).filter((f) => f.endsWith('.txt') && f !== 'link.txt')
-  for (let i = 0; saved().length < 3 && i < 50; i++) await new Promise((r) => setTimeout(r, 100))
-  assert.equal(saved().length, 3, saved().join())
+  // Chromium writes beside the final name and then renames, so wait for the names to settle.
+  const expected = ['_.._escape.txt', 'proof (2).txt', 'proof.txt'].join()
+  for (let i = 0; saved().sort().join() !== expected && i < 50; i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal(saved().sort().join(), expected)
   assert.equal(fs.readFileSync(path.join(files, 'proof.txt'), 'utf8'), 'keep me')
   assert.deepEqual(errors, [])
   assert.deepEqual(fs.readdirSync(base).sort(), ['files', 'library'], 'Nothing may appear beside the two folders')
@@ -148,6 +150,21 @@ try {
   const spots = ['z_back', 'a_front'].map((name) => psd.indexOf(Buffer.from('8BIMnorm', 'latin1'), psd.indexOf(name) - 80))
   assert.ok(spots[0] > 0 && spots[0] < spots[1], 'Layers are out of order')
   assert.deepEqual(spots.map((i) => psd[i + 8]), [255, 128])
+  // The puppet must hold the same square, moved by the same parameter.
+  await page.getByText('Save Inochi2D puppet (experimental)', { exact: true }).click()
+  const inp = await onDisk('square.inp')
+  const end = 12 + inp.readUInt32BE(8)
+  assert.equal(inp.toString('latin1', 0, 8), 'TRNSRTS\0')
+  assert.equal(inp.toString('latin1', end, end + 8), 'TEX_SECT')
+  assert.equal(inp.readUInt32BE(end + 8), 2)
+  const puppet = JSON.parse(inp.toString('utf8', 12, end))
+  const [back, front] = puppet.nodes.children
+  assert.deepEqual([back.name, front.name, front.opacity], ['z_back', 'a_front', 0.5])
+  assert.ok(front.zsort < back.zsort, 'The front part must have the lower depth')
+  assert.deepEqual(front.transform.trans, [0, 120, 0])
+  const [turn] = puppet.param
+  assert.deepEqual([turn.name, turn.min[0], turn.max[0], turn.axis_points], ['ParamAngleX', -30, 30, [[0, 0.5, 1], [0]]])
+  assert.deepEqual(turn.bindings.map((b) => [b.node, b.param_name, b.values]), [[back.uuid, 'transform.t.x', [[-60], [0], [60]]]])
   await page.getByText('Save image or video', { exact: true }).click()
   await page.locator('.export select').last().selectOption('30')
   async function exported(label, name, type) {
@@ -234,7 +251,7 @@ try {
   await page.waitForFunction(() => /Stopped/.test(document.querySelector('.export ~ p').textContent))
   assert.equal(fs.readdirSync(files).filter((f) => f.endsWith('.mp4')).length, 1)
   assert.deepEqual(errors, [])
-  console.log('PASS · a pose and its scene export as PNG, MP4, GIF and transparent WebM with exact timing, and the painting as a layered PSD')
+  console.log('PASS · a pose and its scene export as PNG, MP4, GIF and transparent WebM with exact timing, the painting as a layered PSD and the rig as an Inochi2D puppet')
 
   // The lesson exercises video decoding and the animation loop.
   const film = await page.evaluate(() => new Promise((resolve) => {

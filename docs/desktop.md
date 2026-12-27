@@ -44,6 +44,14 @@ Open a rig, choose **Export**, then **Save image or video**. This is only in the
 - Irises and similar parts get an editable layer mask.
 - The rig's motion is not in the file. A mouth painted open stays open, although the rig closes it at rest.
 
+**Save Inochi2D puppet (experimental)** writes the rig as an `.inp` file for the open source [Inochi2D](https://inochi2d.com) tools. Inochi Session opens it as it is. For Inochi Creator, rename it to `.inx`.
+
+- Parts, masks, depth order, parameters and hair springs are included. Parameters keep names such as `ParamAngleX`, and two that share a grid become one, such as `ParamAngleX + ParamAngleY`.
+- Inochi2D has no warp grids, so their effect is baked into each part's mesh. One slider at a time matches the rig. Several at their limits can move small details such as lashes by a few pixels.
+- Motions, expressions and hair chains are not included. Blinking and breathing need tracking or animation in Inochi2D.
+- Connect the parameters to your face tracking in Inochi Session. The file has no tracking setup.
+- This is not a Live2D file and does not convert to one.
+
 Every frame is drawn by time, so a slow computer takes longer but drops nothing. The physics button on the desk also applies to the video. There is no sound. The encoder is part of Electron, so nothing leaves the jail.
 
 ## Run your agent in its own jail

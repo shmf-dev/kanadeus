@@ -3,6 +3,7 @@
 import { viewed } from './studio.js'
 import { showExport } from './export.js'
 import { savePsd } from './psd.js'
+import { saveInochi } from './inochi.js'
 import { rigShot } from './stage.js'
 import { $, tag, action, download } from './ui.js'
 
@@ -24,11 +25,18 @@ async function layeredFile({ painting, model }) {
     $('content').append(tag('p', 'This painting does not say how its layers stack. Check their order in your editor.'))
 }
 
+async function puppetFile({ name, model }) {
+  const { blob, notes } = await saveInochi(model)
+  download(name.replace(/\.[^.]*$/, '') + '.inp', blob)
+  $('content').append(tag('p', ['The puppet is experimental. Check it before you use it.', ...notes].join(' ')))
+}
+
 // The studio has just filled its export panel. Put these after "Save <take>".
 $('download').addEventListener('click', () => {
   const place = $('content').children[1]
   const shot = rigShot(),
     stack = layered()
+  if (shot) place.after(action('Save Inochi2D puppet (experimental)', () => puppetFile(shot)))
   if (stack) place.after(action('Save layered PSD', () => layeredFile(stack)))
   if (shot) place.after(action('Save image or video', () => showExport(shot)))
 })
