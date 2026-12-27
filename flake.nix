@@ -15,7 +15,8 @@
     {
       packages = each (pkgs: rec {
         kanadeus = pkgs.callPackage ./desktop/package.nix { };
-        test = pkgs.callPackage ./desktop/test.nix { inherit kanadeus; };
+        test = pkgs.callPackage ./desktop/test.nix { inherit kanadeus agent; };
+        agent = pkgs.callPackage ./desktop/agent.nix { inherit kanadeus; };
         default = kanadeus;
       });
 

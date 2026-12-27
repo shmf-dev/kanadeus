@@ -115,7 +115,7 @@ let
       util-linux
     ];
     runtimeEnv.FONTCONFIG_FILE = fonts;
-    text = builtins.readFile ./jail.sh;
+    text = builtins.readFile ./common.sh + builtins.readFile ./jail.sh;
   };
 
   launcher = writeShellApplication {
@@ -140,7 +140,7 @@ symlinkJoin {
     jail
     menu
   ];
-  passthru = { inherit app jail; };
+  passthru = { inherit app jail fonts; };
   meta = {
     description = "Character studio for artists and coding agents";
     license = lib.licenses.asl20;

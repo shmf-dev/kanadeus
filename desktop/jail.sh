@@ -1,25 +1,9 @@
 # Run a command that can only see its own library and one exchange folder.
 # The Nix package adds the shell header and the tools. Usage: kanadeus-jail command [args]
-umask 077
-fail() { echo "Kanadeus: $*" >&2; exit 1; }
 [ "$#" -gt 0 ] || fail "no command given."
-[ "$(id -u)" -ne 0 ] || fail "do not run this as root."
-: "${HOME:?}" "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
-
-library=${KANADEUS_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/kanadeus}
-files=${KANADEUS_FILES:-$HOME/Kanadeus}
-library=$(realpath -m -- "$library")
-files=$(realpath -m -- "$files")
-home=$(realpath -- "$HOME")
-# Sharing a home directory or one of its parents would undo the isolation.
-for dir in "$library" "$files"; do
-  case "$home/" in "${dir%/}/"*) fail "$dir is too broad. Choose a dedicated folder." ;; esac
-  case "$dir/" in
-    /nix/* | /proc/* | /sys/* | /dev/* | /etc/* | /run/* | /tmp/) fail "$dir is a system folder." ;;
-  esac
-done
-case "$library/" in "$files/"*) fail "keep the library outside the exchange folder." ;; esac
-case "$files/" in "$library/"*) fail "keep the exchange folder outside the library." ;; esac
+files=$(realpath -m -- "${KANADEUS_FILES:-$HOME/Kanadeus}")
+dedicated "$files"
+apart "$library" "$files"
 mkdir -p -- "$library" "$files"
 chmod 700 -- "$library"
 
@@ -83,7 +67,8 @@ fi
 
 # Open file dialogs in the exchange folder instead of the recent files list.
 status=0
-bwrap "${args[@]}" --perms 0600 --file 8 /tmp/state/glib-2.0/settings/keyfile -- "$@" 9>&- 8<<'EOF' || status=$?
+bwrap "${args[@]}" --perms 0600 --file 8 /tmp/state/glib-2.0/settings/keyfile \
+  --remount-ro / -- "$@" 9>&- 8<<'EOF' || status=$?
 [org/gtk/settings/file-chooser]
 startup-mode='cwd'
 EOF

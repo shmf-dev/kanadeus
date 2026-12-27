@@ -4,6 +4,7 @@ An experimental Electron window for the PC library. The Windows download does no
 
 ```sh
 nix run .            # open the studio
+nix run .#agent -- claude   # let an agent work on the waiting commission
 nix run .#test       # run the isolation and workflow checks on a virtual display
 nix develop          # Node.js 24, Electron and Chromium for the agent tools
 ```
@@ -25,9 +26,39 @@ Put an illustration in the exchange folder before you choose it. Saved files go 
 
 The page also keeps Chromium's own sandbox. It has no Node access, preload script or IPC. [main.ts](../desktop/main.ts) answers its requests over a private `kanadeus://` scheme instead of a local port.
 
+## Run your agent in its own jail
+
+`kanadeus-agent` starts Claude Code, Codex, pi, Hermes or another terminal agent with access to one commission. Install the agent with Nix so that it runs from `/nix/store`. Hermes has [its own flake](https://hermes-agent.nousresearch.com/docs/getting-started/nix-setup).
+
+```sh
+nix run .#agent -- codex setup       # sign in the first time, without a commission
+nix run .#agent -- codex             # work on the waiting commission
+nix run .#agent -- codex 1a2b        # choose one by the start of its ID
+nix run .#agent -- codex -- --help   # pass arguments to the agent
+```
+
+In the studio, choose **Copy request**, start the agent and paste. The jail includes Node.js 24, Git, Python and Chromium for the kit.
+
+| Resource | Access |
+| --- | --- |
+| The commission's `work` folder | Read and write |
+| The agent's own home, `~/.local/share/kanadeus-agents/<agent>` | Read and write. Set `KANADEUS_AGENTS` to move it. |
+| `/nix/store` | Read only |
+| Internet over IPv4 | Yes |
+| This computer's services, private address ranges and connected networks | Blocked |
+| Your real home, `~/.claude`, `~/.codex`, SSH keys, other commissions, other agents | None |
+| Your environment variables | None. To share an API key, name it: `KANADEUS_AGENT_ENV="OPENAI_API_KEY"`. |
+
+Each agent signs in once inside its own home. It never sees your usual settings, so it cannot plant a hook there that would run later without a jail. Your usual skills and MCP servers are not available either. If a sign-in page cannot return to the terminal, use the device code or paste option.
+
+This needs `/dev/net/tun`, which NixOS makes available to users.
+
 ## Limits of this prototype
 
-- **Your coding agent is not isolated yet.** It runs outside this jail with your permissions. Only the studio is contained.
+- **The jail only applies when you use `kanadeus-agent`.** An agent started the usual way keeps all your permissions.
+- An agent with internet access can still send out the commission and its own credentials.
+- Networks you join after starting an agent are blocked only if they use private addresses. Restart the agent after changing networks.
+- A local model server on this computer is out of reach by design.
 - X11 lets any program in the session watch windows and keys. Prefer Wayland.
 - The Nix store is readable by every program on the computer. Never keep secrets in it.
 - The checks use software rendering. Try a detailed rig on your own GPU.
