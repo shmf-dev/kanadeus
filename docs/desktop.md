@@ -26,6 +26,18 @@ Put an illustration in the exchange folder before you choose it. Saved files go 
 
 The page also keeps Chromium's own sandbox. It has no Node access, preload script or IPC. [main.ts](../desktop/main.ts) answers its requests over a private `kanadeus://` scheme instead of a local port.
 
+## Save an image or video
+
+Open a rig, choose **Export**, then **Save image or video**. This is only in the desktop window.
+
+| File | Use it for |
+| --- | --- |
+| PNG | The pose on screen, with a transparent background. |
+| MP4 (H.264) | The ten second scene over a color you choose. Plays almost anywhere. |
+| WebM (VP9) | The same scene with a transparent background, for OBS and browsers. Many video editors ignore its transparency. |
+
+Every frame is drawn by time, so a slow computer takes longer but drops nothing. The physics button on the desk also applies to the video. There is no sound. The encoder is part of Electron, so nothing leaves the jail.
+
 ## Run your agent in its own jail
 
 `kanadeus-agent` starts Claude Code, Codex, pi, Hermes or another terminal agent with access to one commission. Install the agent with Nix so that it runs from `/nix/store`. Hermes has [its own flake](https://hermes-agent.nousresearch.com/docs/getting-started/nix-setup).

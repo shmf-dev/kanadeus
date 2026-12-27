@@ -104,6 +104,108 @@ try {
   assert.deepEqual(fs.readdirSync(base).sort(), ['files', 'library'], 'Nothing may appear beside the two folders')
   console.log('PASS · downloads stay in the exchange folder and existing files survive')
 
+  // A moving square, exported from the review desk and decoded again by the page.
+  const shape = await page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = 256
+    c.height = 320
+    const g = c.getContext('2d')
+    g.fillStyle = '#e02020'
+    g.fillRect(78, 100, 100, 120)
+    return c.toDataURL()
+  })
+  const rig = {
+    version: 1, name: 'Square', canvas: { width: 256, height: 320 },
+    parameters: [{ id: 'ParamAngleX', name: 'Turn', min: -30, max: 30, default: 0 }],
+    textures: [{ source: shape }],
+    parts: [{ id: 'base', width: 256, height: 320, order: 0, color: [1, 1, 1, 1], transform: { x: 0, y: 0 },
+      texture: { index: 0, uv: { x: 0, y: 0, width: 1, height: 1 } },
+      bindings: [{ parameter: 'ParamAngleX', channel: 'translateX', from: -60, to: 60 }] }],
+    motions: { Rehearsal: [{ description: 'Test', duration: 10, fadeIn: 0, fadeOut: 0,
+      curves: [{ parameter: 'ParamAngleX', interpolation: 'linear', keys: [[0, -30], [5, 30], [10, -30]] }] }] },
+  }
+  if (await page.locator('#modal[open]').count()) await page.click('#close')
+  // Importing by hand asks before it withdraws the agent's request.
+  await page.evaluate(() => { window.confirm = () => true })
+  await page.setInputFiles('#inputProof', { name: 'square.iki', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rig)) })
+  await page.waitForSelector('#play')
+  await page.click('#rest')
+  await page.locator('#scrub').evaluate((el) => {
+    el.value = 5
+    el.dispatchEvent(new Event('input'))
+  })
+  await page.click('#download')
+  await page.getByText('Save image or video', { exact: true }).click()
+  await page.locator('.export select').last().selectOption('30')
+  async function exported(label, name, type) {
+    await page.getByText(label, { exact: true }).click()
+    await page.waitForFunction((n) => document.querySelector('.export ~ p').textContent.startsWith('Saved ' + n), name, { timeout: 60000 })
+    const file = path.join(files, name)
+    // The page finishes before the download reaches the disk.
+    const size = () => (fs.existsSync(file) ? fs.statSync(file).size : 0)
+    for (let last = -1, i = 0; i < 50 && (!size() || size() !== last); i++) {
+      last = size()
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    return 'data:' + type + ';base64,' + fs.readFileSync(file, 'base64')
+  }
+  const probe = (data, times) => page.evaluate(async ([data, times]) => {
+    const video = times.length > 0
+    const el = document.createElement(video ? 'video' : 'img')
+    el.muted = true
+    el.src = data
+    if (video)
+      await new Promise((resolve, reject) => {
+        el.oncanplaythrough = resolve
+        el.onerror = () => reject(Error(el.error.message))
+      })
+    else await el.decode()
+    const c = document.createElement('canvas')
+    c.width = el.videoWidth || el.naturalWidth
+    c.height = el.videoHeight || el.naturalHeight
+    const g = c.getContext('2d', { willReadFrequently: true })
+    const frames = []
+    for (const t of video ? times : [0]) {
+      if (video)
+        await new Promise((resolve) => {
+          el.onseeked = resolve
+          el.currentTime = t + 0.001
+        })
+      g.clearRect(0, 0, c.width, c.height)
+      g.drawImage(el, 0, 0)
+      const row = g.getImageData(0, 160, c.width, 1).data
+      const red = [...Array(c.width).keys()].filter((x) => row[x * 4] > 150 && row[x * 4 + 1] < 100 && row[x * 4 + 3] > 128)
+      frames.push({ left: red[0], right: red.at(-1), corner: [...g.getImageData(1, 1, 1, 1).data] })
+    }
+    return { width: c.width, height: c.height, duration: el.duration, frames }
+  }, [data, times])
+  const near = (frame, left) => {
+    assert.ok(Math.abs(frame.left - left) <= 1 && Math.abs(frame.right - left - 99) <= 1, JSON.stringify([frame, left]))
+  }
+  const still = await probe(await exported('Save this pose as transparent PNG', 'square.png', 'image/png'), [])
+  assert.deepEqual([still.width, still.height], [256, 320])
+  near(still.frames[0], 138)
+  assert.equal(still.frames[0].corner[3], 0)
+  for (const [label, name, type, alpha] of [
+    ['Save scene as MP4', 'square.mp4', 'video/mp4', 255],
+    ['Save transparent scene as WebM', 'square.webm', 'video/webm', 0],
+  ]) {
+    const clip = await probe(await exported(label, name, type), [0, 2.5, 5, 7.5])
+    assert.deepEqual([clip.width, clip.height], [256, 320])
+    assert.ok(Math.abs(clip.duration - 10) < 0.05, name + ' lasts ' + clip.duration)
+    clip.frames.forEach((frame, i) => {
+      near(frame, [18, 78, 138, 78][i])
+      assert.equal(frame.corner[3], alpha, name)
+    })
+  }
+  // Closing the panel stops the work and leaves no file.
+  await page.getByText('Save scene as MP4', { exact: true }).click()
+  await page.click('#close')
+  await page.waitForFunction(() => /Stopped/.test(document.querySelector('.export ~ p').textContent))
+  assert.equal(fs.readdirSync(files).filter((f) => f.endsWith('.mp4')).length, 1)
+  assert.deepEqual(errors, [])
+  console.log('PASS · a pose and its scene export as PNG, MP4 and transparent WebM with exact timing')
+
   // The lesson exercises video decoding and the animation loop.
   const film = await page.evaluate(() => new Promise((resolve) => {
     const video = document.createElement('video')

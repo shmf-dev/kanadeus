@@ -43,6 +43,16 @@ let engine,
   neutral = true,
   simulate = true
 export const hasScene = () => current?.kind === 'rig' && !!pose?.client
+// What the exporter needs to draw this rig again, away from the desk.
+export const rigShot = () =>
+  current?.kind === 'rig' && {
+    name: current.name,
+    model,
+    simulate,
+    width: current.width,
+    height: current.height,
+    values: model.parameters.map((p) => [p.id, engine.getParameter(p.id)]),
+  }
 const slider = $('divider'),
   curtain = $('curtain')
 let bounds = null

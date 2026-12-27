@@ -81,27 +81,30 @@ const contents = `
  await start(serve)
 `
 const server = await compile({ stdin: { contents, resolveDir: process.cwd() } }, 'node', 'esm', 'node24')
-const script = await compile({ entryPoints: ['src/studio.js'] }, 'browser', 'iife', 'es2022')
+const studio = (entry) => compile({ entryPoints: [entry] }, 'browser', 'iife', 'es2022')
 const embedded = JSON.stringify({ starter, lesson }).replaceAll('<', '\\u003c')
-let html = read('src/index.html')
-for (const [marker, body] of [
-  ['<!--commission-->', read('src/intake.html')],
-  ['<!--handoff-->', read('docs/commission.svg')],
-  ['/*styles*/', read('src/desk.css') + read('src/lesson.css') + read('src/intake.css')],
-  [
-    '<!--app-->',
-    '<script id="resources" type="application/json">' +
-      embedded +
-      '</script>\n<script>' +
-      script.replace(/<\/script/gi, '<\\/script') +
-      '</script>',
-  ],
-]) {
-  assert.equal(html.split(marker).length, 2, 'Expected exactly one ' + marker + ' in src/index.html')
-  html = html.replace(marker, () => body)
-}
 const artwork = read('ARTWORK.md')
-html += credits + '\n<!--\n' + starter['IKI-LICENSE.txt'] + '\n' + artwork + '\n-->\n'
+function page(script, styles = '') {
+  let html = read('src/index.html')
+  for (const [marker, body] of [
+    ['<!--commission-->', read('src/intake.html')],
+    ['<!--handoff-->', read('docs/commission.svg')],
+    ['/*styles*/', read('src/desk.css') + read('src/lesson.css') + read('src/intake.css') + styles],
+    [
+      '<!--app-->',
+      '<script id="resources" type="application/json">' +
+        embedded +
+        '</script>\n<script>' +
+        script.replace(/<\/script/gi, '<\\/script') +
+        '</script>',
+    ],
+  ]) {
+    assert.equal(html.split(marker).length, 2, 'Expected exactly one ' + marker + ' in src/index.html')
+    html = html.replace(marker, () => body)
+  }
+  return html + credits + '\n<!--\n' + starter['IKI-LICENSE.txt'] + '\n' + artwork + '\n-->\n'
+}
+const html = page(await studio('src/studio.js'))
 
 const entries = [
   ['Studio.html', Buffer.from(html)],
@@ -137,7 +140,7 @@ const { outputFiles } = await build({
   legalComments: 'inline',
 })
 fs.writeFileSync(desktop + '/main.js', outputFiles[0].contents)
-fs.writeFileSync(desktop + '/Studio.html', html)
+fs.writeFileSync(desktop + '/Studio.html', page(await studio('src/desktop.js'), read('src/export.css')))
 fs.writeFileSync(
   desktop + '/package.json',
   pretty({ name: 'kanadeus', productName: 'Kanadeus', version: pkg.version, type: 'module', main: 'main.js' })
