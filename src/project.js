@@ -351,7 +351,9 @@ function getDB() {
     request.onerror = () => reject(request.error)
   })
 }
-let db
+// Every tab shares that copy. Each save and each clear stores a new revision,
+// and a tab only writes over the revision it last read or wrote itself.
+let db, revision
 export async function local(op, p) {
   db ??= getDB().catch((err) => {
     db = null
@@ -359,11 +361,29 @@ export async function local(op, p) {
   })
   const connection = await db
   return new Promise((resolve, reject) => {
-    const tx = connection.transaction('work', op === 'get' ? 'readonly' : 'readwrite'),
+    const reading = op === 'get' || op === 'claim'
+    const tx = connection.transaction('work', reading ? 'readonly' : 'readwrite'),
       store = tx.objectStore('work')
-    const req =
-      op === 'put' ? store.put(p, 'last') : op === 'delete' ? store.delete('last') : store.get('last')
-    tx.oncomplete = () => resolve(req.result)
-    tx.onabort = tx.onerror = () => reject(tx.error)
+    const copy = op === 'get' ? store.get('last') : store.count('last')
+    const latest = store.get('revision')
+    let next, conflict
+    // Compare and write in one transaction so no other tab can get in between.
+    latest.onsuccess = () => {
+      next = latest.result
+      if (reading) return
+      if (next !== revision) {
+        conflict = Object.assign(Error('Another tab changed the local copy.'), { status: 409, cleared: !copy.result })
+        return tx.abort()
+      }
+      next = crypto.randomUUID()
+      store.put(next, 'revision')
+      if (op === 'put') store.put(p, 'last')
+      else store.delete('last')
+    }
+    tx.oncomplete = () => {
+      revision = next
+      resolve(copy.result)
+    }
+    tx.onabort = () => reject(conflict ?? tx.error ?? Error('The local copy was not changed. Try again.'))
   })
 }

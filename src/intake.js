@@ -82,7 +82,7 @@ export function bindIntake(current, changed, connected) {
     $('pixelHelp').hidden = f.artwork !== 'cutout'
     $('scopeHint').hidden = f.artwork === 'cutout'
     $('scopeHint').textContent = f.frame === 'source'
-      ? 'Full image · Framing and 9 angles in Project settings.'
+      ? 'Project settings · Framing and 9 angles'
       : 'Use a separate reference for new hand poses.'
     $('preset').textContent = [
       frames[f.frame].name,

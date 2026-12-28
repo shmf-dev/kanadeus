@@ -1,6 +1,6 @@
 # Desktop prototype for NixOS
 
-An experimental Electron window for the PC library. The Windows download does not use it. It needs Nix with flakes and unprivileged user namespaces, which NixOS enables by default.
+An experimental Electron window for the PC library. The Windows and Linux downloads do not use it. It needs Nix with flakes and unprivileged user namespaces, which NixOS enables by default.
 
 ```sh
 nix run .            # open the studio

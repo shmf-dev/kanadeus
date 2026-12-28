@@ -1,4 +1,4 @@
-// Build the Windows distribution from this checkout. Only named inputs are shipped.
+// Build the Windows and Linux distributions from this checkout. Only named inputs are shipped.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -12,8 +12,6 @@ const json = (file) => JSON.parse(read(file))
 const pretty = (value) => JSON.stringify(value, null, 2) + '\n'
 const text = (body) => Buffer.from(body.replaceAll('\n', '\r\n'))
 const sha = (data) => createHash('sha256').update(data).digest('hex')
-const output = 'dist/windows'
-fs.mkdirSync(output, { recursive: true })
 
 // Share the locked dependencies between the studio and exported work folders.
 const pkg = json('package.json')
@@ -106,23 +104,45 @@ function page(script, styles = '') {
 }
 const html = page(await studio('src/studio.js'))
 
-const entries = [
-  ['Studio.html', Buffer.from(html)],
+// Both guides describe the same studio. Only getting started differs.
+const guides = { Windows: read('windows/START HERE.txt'), Linux: read('linux/START HERE.txt') }
+const shared = (guide) => guide.slice(guide.indexOf('YOUR FIRST COMMISSION'), guide.indexOf('TROUBLESHOOTING'))
+assert.ok(shared(guides.Windows))
+assert.equal(shared(guides.Linux), shared(guides.Windows), 'Keep both START HERE.txt files in sync')
+
+const packaged = (page, launcher, guide, encode) => [
+  ['Studio.html', Buffer.from(page)],
   ['start.mjs', Buffer.from(server)],
-  ['Start Kanadeus.cmd', text(read('windows/Start Kanadeus.cmd'))],
-  ['START HERE.txt', text(read('windows/START HERE.txt'))],
-  ...notices.map((file) => [file, text(starter[file])]),
-  ['ARTWORK.md', text(artwork)],
+  launcher,
+  ['START HERE.txt', encode(guide)],
+  ...notices.map((file) => [file, encode(starter[file])]),
+  ['ARTWORK.md', encode(artwork)],
 ]
-for (const [name, bytes] of entries) fs.writeFileSync(path.join(output, name), bytes)
-// The zip writer records the local calendar date. A constant date gives stable bytes.
-const zip = Buffer.from(await zipFiles(entries, new Date(2026, 11, 19)).arrayBuffer())
+const packages = {
+  Windows: packaged(html, ['Start Kanadeus.cmd', text(read('windows/Start Kanadeus.cmd'))], guides.Windows, text),
+  Linux: packaged(
+    html.replaceAll('Start Kanadeus.cmd', 'start-kanadeus.sh'),
+    ['start-kanadeus.sh', Buffer.from(read('linux/start-kanadeus.sh')), 0o100755],
+    guides.Linux,
+    (body) => Buffer.from(body)
+  ),
+}
 // The public tag omits patch zero and the beta build number.
-const tag = pkg.version.replace(/^(\d+\.\d+)\.0-beta\.\d+$/, '$1-beta')
-const filename = 'Kanadeus-v' + tag + '-Windows.zip'
-fs.writeFileSync('dist/' + filename, zip)
-fs.writeFileSync('dist/' + filename + '.sha256', sha(zip) + '  ' + filename + '\n')
-console.log(filename, zip.length + ' bytes', sha(zip))
+const tag = pkg.version.replace(/-beta\.\d+$/, '-beta').replace(/\.0-beta$/, '-beta')
+for (const [system, entries] of Object.entries(packages)) {
+  const output = 'dist/' + system.toLowerCase()
+  fs.mkdirSync(output, { recursive: true })
+  for (const [name, bytes, mode] of entries) {
+    fs.writeFileSync(path.join(output, name), bytes)
+    if (mode) fs.chmodSync(path.join(output, name), mode & 0o777)
+  }
+  // The zip writer records the local calendar date. A constant date gives stable bytes.
+  const zip = Buffer.from(await zipFiles(entries, new Date(2026, 11, 19)).arrayBuffer())
+  const filename = 'Kanadeus-v' + tag + '-' + system + '.zip'
+  fs.writeFileSync('dist/' + filename, zip)
+  fs.writeFileSync('dist/' + filename + '.sha256', sha(zip) + '  ' + filename + '\n')
+  console.log(filename, zip.length + ' bytes', sha(zip))
+}
 
 // Prototype desktop shell. Electron itself comes from the Nix package.
 const desktop = 'dist/desktop'

@@ -178,6 +178,7 @@ body:not([data-ready]) :is(#review, #stage.studying) { visibility: hidden }
   justify-content: flex-start;
   gap: 12px;
   flex-wrap: wrap;
+  scroll-margin-bottom: 12px;
 }
 #returnPin,
 #removePin {
@@ -884,7 +885,7 @@ dialog:has(.retouchProof) {
   scroll-padding-bottom: 88px;
 }
 /* On short or narrow desks the pinned footer would cover the Review selector. */
-@media (min-width: 1100px) and (min-height: 700px) {
+@media (min-width: 1100px) and (min-height: 750px) {
   #commission .prepareBar {
     position: sticky;
     bottom: 0;
@@ -939,7 +940,16 @@ dialog:has(.retouchProof) {
     padding-top: 10px;
   }
 }
-@media (min-width: 801px) and (max-height: 750px) {
+@media (min-width: 801px) and (max-height: 800px) {
+  #rail:has(#commission:not([hidden])) {
+    padding-inline: 21px;
+  }
+  #rail #commission h1 {
+    font-size: 23px;
+  }
+  #rail #commission {
+    gap: 8px;
+  }
   #rail #commission textarea {
     height: 59px;
   }
@@ -964,7 +974,7 @@ dialog:has(.retouchProof) {
     width: min(360px, 100%);
   }
   #rail {
-    padding-inline: 23px;
+    padding-inline: 21px;
   }
   #transport {
     bottom: 14px;
@@ -1392,10 +1402,6 @@ dialog:has(.retouchProof) {
 #checkpoint select { flex: 1 1 190px; width: 0 }
 #review.guided.receiving #reviewTools { order: 2 }
 #review.previewing #checkpoint, #review.previewing #log { display: none }
-/* Scrolling lands on whole pixels. Keep the note clear of the window's edge. */
-#note {
-  scroll-margin-block: 12px;
-}
 #note::placeholder {
   color: var(--muted);
 }

@@ -1,7 +1,7 @@
 import { renderReview } from './review.js'
 import { progress, stopClock } from './progress.js'
 import { lesson } from './resources.js'
-import { $, tag, action, message, safe, modal, download, getAsset, focusDesk } from './ui.js'
+import { $, tag, action, message, safe, modal, download, getAsset, focusDesk, showNote } from './ui.js'
 import { createLibrary } from './library.js'
 import { previews } from './previews.js'
 import { welcome } from './lesson.js'
@@ -84,11 +84,11 @@ let editNumber = 0,
   savedNumber = 0
 let deliveryWrite
 window.addEventListener('beforeunload', (event) => {
-  if (!autosave || savedNumber === editNumber) return
+  if (savedNumber === editNumber) return
   event.preventDefault()
   event.returnValue = true
 })
-async function persist(strict = false, previous) {
+async function persist(strict = false, snapshot) {
   clearTimeout(wait)
   wait = null
   if (!autosave) return
@@ -98,7 +98,7 @@ async function persist(strict = false, previous) {
   const edit = editNumber
   if (desk) {
     try {
-      await desk.save(previous ?? job, () => edit === editNumber)
+      await desk.save(snapshot ?? job, () => edit === editNumber)
       savedNumber = Math.max(savedNumber, edit)
     } catch (e) {
       $('saveState').textContent = 'Save failed · Export a copy'
@@ -108,16 +108,43 @@ async function persist(strict = false, previous) {
     return
   }
   try {
-    await local('put', job)
+    await local('put', snapshot ?? job)
     savedNumber = Math.max(savedNumber, edit)
     if (edit === editNumber && autosave) $('saveState').textContent = 'Draft saved locally'
-  } catch {
-    $('saveState').textContent = 'Save a file to keep this session'
+  } catch (e) {
+    if (e.status === 409) pauseForConflict(e)
+    else $('saveState').textContent = 'Save a file to keep this session'
+    if (strict) throw e
   }
 }
-function changed(immediate = false) {
+function pauseAutosave() {
+  autosave = false
+  $('clear').textContent = 'Resume autosave'
+  $('saveState').textContent = 'Session only'
+}
+function pauseForConflict(error) {
   if (!autosave) return
+  pauseAutosave()
+  // Even an unedited tab can now hold the only copy of its revision.
+  // A successful save after resuming will mark it safe to close again.
+  savedNumber = -1
+  const warn = () => {
+    if (autosave) return
+    if ($('modal').open) return $('modal').addEventListener('close', warn, { once: true })
+    modal(
+      error.cleared ? 'Another tab cleared the local copy' : 'Another tab has a newer copy',
+      'Autosave is paused here. Save a project file before leaving this tab to keep your work.',
+      error.cleared
+        ? 'Resume autosave to save this project locally again.'
+        : 'Reload to open the newer copy. Resume autosave replaces it with this one.',
+      action('Save project file', save, 'primary')
+    )
+  }
+  warn()
+}
+function changed(immediate = false) {
   editNumber++
+  if (!autosave) return
   $('saveState').textContent = 'Saving locally…'
   if (immediate) {
     void persist()
@@ -142,11 +169,18 @@ $('clear').onclick = safe(async () => {
       return
     clearTimeout(wait)
     wait = null
-    autosave = false
-    await local('delete')
-    $('clear').textContent = 'Resume autosave'
-    $('saveState').textContent = 'Session only'
+    try {
+      await local('delete')
+    } catch (e) {
+      if (e.status === 409) return pauseForConflict(e)
+      // The pending save was canceled. Respect the request to clear the copy.
+      if (savedNumber !== editNumber) $('saveState').textContent = 'Unsaved · Save project file'
+      throw e
+    }
+    pauseAutosave()
   } else {
+    if (!confirm('Resume autosave? This project will replace any local copy saved by another tab.')) return
+    await local('claim')
     autosave = true
     $('clear').textContent = 'Clear local copy'
     await persist()
@@ -374,6 +408,7 @@ async function save() {
     .replace(/[\\/:*?"<>|]/g, '-')
     .trim()
   const file = (name || 'Kanadeus') + '.kanadeus'
+  // A download can be canceled or blocked. Only a confirmed save clears the exit warning.
   download(file, await bundle(job), 'application/json')
   message('Download started. Check your downloads for ' + file + '.')
 }
@@ -508,11 +543,12 @@ $('download').onclick = () =>
   )
 // Commit the client's choice separately from a worker's delivery receipt.
 async function finishReview(accepted) {
-  await persist(true)
+  if (desk) await persist(true)
   if (desk?.updates().ticket) throw Error('Wait for the active request or choose Stop waiting first.')
   const next = { ...job, accepted, pin: null }
   if (desk) await desk.save(next, () => true)
-  else if (autosave) await local('put', next)
+  else if (autosave) await persist(true, next)
+  else changed()
   job = next
   if (accepted && stage.isPaired()) stage.pair(null)
   renderStep()
@@ -537,7 +573,7 @@ $('exportProject').onclick = () => $('download').click()
 $('another').onclick = () => $('new').click()
 function requestChanges() {
   focusDesk($('note'))
-  $('note').scrollIntoView({ block: 'nearest' })
+  showNote()
 }
 $('requestChanges').onclick = requestChanges
 const canImport = (s, kind) =>
@@ -972,7 +1008,9 @@ stage.events((pin) => {
   job.pin = pin
   renderAnchor()
   changed()
-  if (!compact.matches) $('note').focus({ preventScroll: true })
+  if (compact.matches) return
+  $('note').focus({ preventScroll: true })
+  showNote()
 })
 $('note').oninput = () => {
   if (!job.pin && $('note').value) {
@@ -1170,9 +1208,7 @@ async function start() {
   } catch (e) {
     // Do not overwrite a damaged working copy on the next keystroke.
     job = initial()
-    autosave = false
-    $('clear').textContent = 'Resume autosave'
-    $('saveState').textContent = 'Session only'
+    pauseAutosave()
     await show()
     modal(
       'Could not restore the local copy',

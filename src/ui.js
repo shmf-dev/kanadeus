@@ -67,6 +67,12 @@ export function focusDesk(el) {
   if (document.querySelector('main').inert) queue.then(focus)
   else focus()
 }
+// The desk scrolls apart from the artwork. Show the note together with its
+// actions. If both cannot fit, keep the field itself in view.
+export function showNote() {
+  for (const el of [document.querySelector('.noteActions'), $('note')])
+    el.scrollIntoView({ block: 'nearest' })
+}
 // Polling can finish while someone types. Check again when the queue actually runs,
 // before making the desk inert (which removes focus from its active field).
 // activeElement also remembers the editor when the client switches to agent chat.

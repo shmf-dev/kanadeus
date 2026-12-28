@@ -3,12 +3,14 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { library, check } from './store.mjs'
+import { started } from '../kit/tools/entry.mjs'
 
 // The build embeds the same allowlisted tools as the offline ZIP.
-const base = path.dirname(fileURLToPath(import.meta.url))
+const base = path.dirname(await fs.realpath(fileURLToPath(import.meta.url)))
 const host = '127.0.0.1'
+const defaultPort = 4317
 // Only reuse a listener for this installation and this library. Do not send
 // local paths, project information or the studio's API key in the probe.
 const instance = root => createHash('sha256').update(JSON.stringify([base, path.resolve(root)])).digest('hex')
@@ -31,7 +33,7 @@ async function body(req) {
   check(data && typeof data === 'object', 'Invalid request.')
   return data
 }
-export async function serve(agentTools, { root = path.join(base, 'library'), port = 4317 } = {}) {
+export async function serve(agentTools, { root = path.join(base, 'library'), port = defaultPort } = {}) {
   await fs.mkdir(root, { recursive: true })
   const dispatch = library(root, agentTools)
   const key = randomBytes(32).toString('hex')
@@ -95,9 +97,19 @@ export async function serve(agentTools, { root = path.join(base, 'library'), por
   })
   return { server, url: 'http://' + host + ':' + server.address().port + '/' }
 }
+export function configuredPort(setting) {
+  if (setting == null || setting === '') return defaultPort
+  const port = Number(setting)
+  return /^[0-9]+$/.test(setting) && port <= 65535 ? port : null
+}
 export async function start(serve) {
-  if (!process.argv[1] || pathToFileURL(process.argv[1]).href !== import.meta.url) return
-  const port = Number(process.env.KANADEUS_PORT || 4317)
+  if (!started(import.meta.url)) return
+  const port = configuredPort(process.env.KANADEUS_PORT)
+  if (port === null) {
+    console.error('Invalid KANADEUS_PORT. Use a number from 0 to 65535 without quotes or spaces.')
+    process.exitCode = 1
+    return
+  }
   const root = path.resolve(process.env.KANADEUS_HOME || path.join(base, 'library'))
   let url
   try {
@@ -122,13 +134,13 @@ export async function start(serve) {
     }
     console.log('Kanadeus is already running at ' + url + '\nKeep the original launcher window open.')
   }
-  if (
-    process.platform === 'win32' &&
-    process.argv.includes('--open') &&
-    process.env.KANADEUS_NO_OPEN !== '1'
-  ) {
-    spawn('explorer.exe', [url], { stdio: 'ignore', windowsHide: true }).on('error', () =>
-      console.log('Open the address above in your browser.')
-    )
+  const linux = process.platform === 'linux'
+  const opener = linux ? 'xdg-open' : process.platform === 'win32' && 'explorer.exe'
+  if (opener && process.argv.includes('--open') && process.env.KANADEUS_NO_OPEN !== '1') {
+    const help = () => console.log('Open the address above in your browser.')
+    // xdg-open can become the browser. Its own session keeps Ctrl+C here from closing it.
+    const browser = spawn(opener, [url], { stdio: 'ignore', windowsHide: true, detached: linux })
+    browser.on('error', help)
+    if (linux) browser.on('exit', code => { if (code) help() }).unref()
   }
 }

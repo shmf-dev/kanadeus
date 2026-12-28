@@ -7,7 +7,7 @@
 > Someone’s knocking. See those ears on my beret? They missed their cue.  
 > Want to direct my second take?
 
-**[Try it in your browser](https://kanadeus.com/)** · **[Download the Windows beta](https://github.com/Linaqruf/kanadeus/releases/download/v0.1-beta/Kanadeus-v0.1-beta-Windows.zip)** · [Release notes and checksum](https://github.com/Linaqruf/kanadeus/releases) · [Build from source](docs/build.md)
+**[Try it in your browser](https://kanadeus.com/)** · **[Download the Windows or Linux beta](https://github.com/Linaqruf/kanadeus/releases)** · [Build from source](docs/build.md)
 
 Direct a scene from one illustration. Your coding agent draws the layers and builds the rig. Pause on any frame to pin a note where you want a change.
 
@@ -15,8 +15,8 @@ Direct a scene from one illustration. Your coding agent draws the layers and bui
 
 The lesson runs offline with two prepared takes. You can try it without an account, an agent or your own art.
 
-1. Extract the Windows ZIP into a folder you can write to.
-2. Open **Studio.html** in Chrome or Edge. Choose **Learn with Kanade**, then **Play first take**.
+1. Extract the ZIP for your system into a new folder you can write to.
+2. Open **Studio.html** in Chrome, Chromium or Edge. Choose **Learn with Kanade**, then **Play first take**.
 3. After the knocks, pin an ear on her beret. Choose **Keep note**, then **Return with notes** to compare both takes.
 
 ![In the lesson, a pin marks Kanade’s beret. The note asks “Can her ears hear it first?”](docs/studio.png)
@@ -58,14 +58,16 @@ Start with **Artist self-review**. One request covers the drawing and the rig. *
 </details>
 
 <details>
-<summary><strong>Start Kanadeus.cmd</strong> · I want the PC library to collect the files</summary>
+<summary><strong>PC library</strong> · I want Kanadeus to collect the files</summary>
 
-1. Open the launcher. Keep the terminal open.
+1. On Windows, open **Start Kanadeus.cmd**. On Linux, open a terminal in the extracted folder and run `./start-kanadeus.sh`. Keep the terminal open.
 2. Choose your illustration. Describe the movement. Choose **Prepare brief**.
 3. In your agent, open the folder shown in the brief.
 4. In Kanadeus, choose **Copy request**. Paste it into the agent chat.
 
 The drawing and rig appear in your PC library automatically. If you close the browser tab, run the launcher again. Keep the original terminal open. If another program uses port 4317, set `KANADEUS_PORT` to a free port before starting Kanadeus.
+
+If Linux reports “Permission denied”, run `chmod +x start-kanadeus.sh` in the extracted folder and try again.
 
 </details>
 

@@ -41,6 +41,7 @@ function pinFiles(notes) {
 export function notesZip(text, notes) {
   return zipFiles([['Notes.txt', utf8.encode(text)], ...pinFiles(notes)])
 }
+// A third value on a file is its Unix mode. Linux needs it to run a launcher.
 export function zipFiles(files, now = new Date()) {
   const records = [],
     directory = []
@@ -48,7 +49,7 @@ export function zipFiles(files, now = new Date()) {
     total = 0
   const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)
   const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()
-  for (const [name, bytes] of files) {
+  for (const [name, bytes, mode] of files) {
     const fname = utf8.encode(name)
     const entry = [
       ...word(20),
@@ -70,7 +71,8 @@ export function zipFiles(files, now = new Date()) {
       75,
       1,
       2,
-      ...word(20),
+      20,
+      mode ? 3 : 0,
       ...entry,
       0,
       0,
@@ -80,8 +82,7 @@ export function zipFiles(files, now = new Date()) {
       0,
       0,
       0,
-      0,
-      0,
+      ...word(mode || 0),
       ...dword(offset),
       ...fname,
     ])

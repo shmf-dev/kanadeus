@@ -1,4 +1,4 @@
-Kanadeus v0.1 beta for Windows
+Kanadeus v0.1.1 beta for Windows
 
 TRY THE OFFLINE LESSON
 1. Extract the ZIP into a folder you can write to.

@@ -42,6 +42,7 @@ let
           "desktop/main.ts"
           "docs/commission.svg"
           "kit"
+          "linux"
           "local"
           "media"
           "scripts"

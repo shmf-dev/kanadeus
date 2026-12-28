@@ -5,25 +5,34 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { execFile, spawnSync } from 'node:child_process'
 import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
 import { checkStorage } from './storage.mjs'
+import { configuredPort } from '../local/server.mjs'
 import { initial, orderFrom, bundle, digest } from '../src/project.js'
 import { chromium } from 'playwright-core'
 import { createCanvas } from '@napi-rs/canvas'
-const root = path.resolve(process.argv[2] || 'dist/windows')
+const root = path.resolve(process.argv[2] || (process.platform === 'linux' ? 'dist/linux' : 'dist/windows'))
 const notices = ['LICENSE', 'NOTICE', 'IKI-LICENSE.txt']
+const linux = fs.existsSync(path.join(root, 'start-kanadeus.sh'))
+const launcher = linux ? 'start-kanadeus.sh' : 'Start Kanadeus.cmd'
 assert.deepEqual(
   fs
     .readdirSync(root)
     .filter((s) => s !== 'library')
     .sort(),
-  [...notices, 'ARTWORK.md', 'START HERE.txt', 'Start Kanadeus.cmd', 'Studio.html', 'start.mjs'].sort()
+  [...notices, 'ARTWORK.md', 'START HERE.txt', launcher, 'Studio.html', 'start.mjs'].sort()
 )
 // Review the delivery itself. This works against a fresh extraction as well
 // as the output directory and needs no source or media from a client order.
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8')
 const pageSource = read('Studio.html')
 const url = (name) => pathToFileURL(path.join(root, name)).href
+for (const other of ['Start Kanadeus.cmd', 'start-kanadeus.sh'])
+  assert.equal(pageSource.includes(other), other === launcher, 'The studio must name the launcher in this package')
 const { serve, agentTools: libraryKit } = await import(url('start.mjs'))
+for (const [setting, port] of [[undefined, 4317], ['', 4317], ['0', 0], ['65535', 65535]])
+  assert.equal(configuredPort(setting), port)
+console.log('PASS · absent and empty port settings use the default, zero requests a free port')
 const resource = pageSource.match(/<script id="resources" type="application\/json">([^<]+)<\/script>/)
 assert.ok(resource, 'Missing offline resources')
 const media = JSON.parse(resource[1])
@@ -78,7 +87,7 @@ console.log('PASS · public package, lesson media and matching commission tools'
 const library = fs.mkdtempSync(path.join(path.dirname(root), 'beta-qa-'))
 console.log(library)
 await checkStorage(library)
-if (process.platform === 'win32') {
+if (process.platform === 'win32' && !linux) {
   const cmd = spawnSync(
     'cmd.exe',
     ['/d', '/c', 'Start Kanadeus.cmd'].map((s, i) => (i === 2 ? '"' + s + '"' : s)),
@@ -95,14 +104,50 @@ if (process.platform === 'win32') {
   assert.equal(cmd.status, 1, cmd.stderr)
   assert.match(cmd.stdout, /Install Node.js 24/)
 }
+// Put a stand-in first on the PATH, such as an older Node.js or a browser.
+const runLauncher = (command, body, env = {}) => {
+  const bin = fs.mkdtempSync(path.join(library, 'bin-'))
+  fs.writeFileSync(path.join(bin, command), '#!/bin/sh\n' + body + '\n', { mode: 0o755 })
+  return promisify(execFile)(path.join(root, launcher), {
+    env: { ...process.env, DISPLAY: '', WAYLAND_DISPLAY: '', ...env, PATH: bin + ':' + process.env.PATH },
+    timeout: 7000,
+  })
+}
+if (process.platform === 'linux' && linux) {
+  const older = `[ "$1" = -e ] || exit 0
+exec "$NODE" -e "Object.defineProperty(process, 'versions', { value: { node: '22.0.0' } }); $2"`
+  await assert.rejects(runLauncher('node', older, { NODE: process.execPath }), e =>
+    e.code === 1 && /Install Node.js 24/.test(e.stdout))
+  await assert.rejects(runLauncher('notify-send', 'exit 0', {
+    DISPLAY: ':0', KANADEUS_NO_OPEN: '', KANADEUS_TERMINAL_TRIED: '1',
+  }), e => e.code === 1 && /Open a terminal/.test(e.stderr))
+  // Isolate PATH so no desktop application can run during a headless test.
+  const folder = path.join(library, 'Linux launcher with spaces')
+  fs.mkdirSync(folder)
+  const script = path.join(folder, launcher)
+  fs.copyFileSync(path.join(root, launcher), script)
+  for (const util of ['readlink', 'dirname'])
+    fs.symlinkSync('/usr/bin/' + util, path.join(folder, util))
+  const graphical = () => promisify(execFile)(script, [], {
+    env: { DISPLAY: ':0', PATH: folder }, timeout: 3000,
+  })
+  await assert.rejects(graphical(), e => e.code === 1 && /Open a terminal/.test(e.stderr))
+  for (const [name, flag] of [['xfce4-terminal', '-x'], ['gnome-terminal', '--']]) {
+    fs.writeFileSync(path.join(folder, name), '#!/bin/sh\necho "$#|$1|$2"\n', { mode: 0o755 })
+    assert.equal((await graphical()).stdout.trim(), '2|' + flag + '|' + script)
+  }
+  console.log('PASS · graphical launcher keeps spaced paths intact and stops if no terminal is available')
+}
 const channel = process.argv[3] || 'chrome'
 assert.ok(['chrome', 'msedge'].includes(channel), 'Choose chrome or msedge')
+// The kit's review tools read the same variable. An explicit channel wins.
+const executablePath = !process.argv[3] && process.env.KANADEUS_BROWSER
 const browser = await chromium.launch({
-  channel,
+  ...(executablePath ? { executablePath } : { channel }),
   headless: true,
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 })
-console.log(channel, browser.version())
+console.log(executablePath || channel, browser.version())
 const errors = []
 let server
 const art = createCanvas(512, 640)
@@ -111,8 +156,8 @@ g.fillStyle = '#b86745'
 g.fillRect(90, 100, 332, 450)
 const png = art.toBuffer('image/png')
 const fixture = { name: 'Test shape.png', buffer: png, mimeType: 'image/png' }
-async function open(location, width, height) {
-  const p = await browser.newPage({
+async function open(location, width, height, tabs, hasArtwork = false) {
+  const p = tabs ? await tabs.newPage() : await browser.newPage({
     viewport: { width, height },
     acceptDownloads: true,
     reducedMotion: 'reduce',
@@ -129,7 +174,7 @@ async function open(location, width, height) {
   await p.goto(location)
   await p.waitForSelector('body[data-ready]')
   assert.equal(await p.isVisible('#sampleAction'), false)
-  assert.ok(await p.isVisible('#meet'))
+  assert.equal(await p.isVisible('#meet'), !hasArtwork)
   return p
 }
 async function download(p, fn, expectedName) {
@@ -224,6 +269,146 @@ async function checkConflict(url) {
   console.log('PASS · two-tab conflicts preserve canceled edits and allow explicit recovery')
 }
 
+const warnsOnExit = (page) => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))
+
+// Studio.html keeps one working copy for every tab of this browser.
+async function checkTabs() {
+  const tabs = await browser.newContext({ viewport: { width: 1366, height: 768 }, reducedMotion: 'reduce' })
+  const tab = (hasArtwork) => open(url('Studio.html'), 1366, 768, tabs, hasArtwork)
+  const saved = (page) =>
+    page.waitForFunction(() => document.querySelector('#saveState').textContent === 'Draft saved locally')
+  const stored = async (hasArtwork) => {
+    const page = await tab(hasArtwork)
+    const text = await page.inputValue('#direction')
+    await page.close()
+    return text
+  }
+  const first = await tab()
+  await first.fill('#direction', 'One')
+  await saved(first)
+  const second = await tab()
+  assert.equal(await second.inputValue('#direction'), 'One')
+  // Saving twice from the same author must invalidate tabs opened between saves.
+  const staleClear = await tab()
+  assert.equal(await warnsOnExit(staleClear), false, 'Restored drafts start clean')
+  await first.fill('#direction', 'One, continued')
+  await saved(first)
+  await staleClear.click('#clear')
+  await staleClear.waitForSelector('#modal[open]')
+  await staleClear.click('#close')
+  assert.ok(await warnsOnExit(staleClear), 'The stale copy only exists in this tab')
+  assert.equal(await stored(), 'One, continued', 'A stale clear must preserve the second save')
+  await staleClear.close()
+  await second.fill('#direction', 'Old copy')
+  await second.waitForSelector('#modal[open]')
+  assert.equal(await stored(), 'One, continued', 'A stale edit must preserve the second save')
+  await second.reload()
+  await second.waitForSelector('body[data-ready]')
+  assert.equal(await second.inputValue('#direction'), 'One, continued')
+  for (const text of ['Two', 'Two, continued']) {
+    await second.fill('#direction', text)
+    await saved(second)
+  }
+  await first.fill('#direction', 'Stale draft')
+  await first.waitForFunction(() => !/^Saving/.test(document.querySelector('#saveState').textContent))
+  assert.equal(await stored(), 'Two, continued', 'A stale tab must not replace a newer copy')
+  assert.equal(await first.innerText('#modalTitle'), 'Another tab has a newer copy')
+  assert.equal(await first.innerText('#saveState'), 'Session only')
+  const backup = await download(first, () => first.locator('#content').getByText('Save project file', { exact: true }).click())
+  assert.ok(backup.includes('Stale draft'))
+  await first.click('#close')
+  assert.equal(await first.inputValue('#direction'), 'Stale draft')
+  // Resuming is the client's explicit choice to replace the other copy.
+  first.removeAllListeners('dialog')
+  first.once('dialog', d => d.dismiss())
+  await first.click('#clear')
+  assert.equal(await stored(), 'Two, continued')
+  first.on('dialog', d => d.accept())
+  await first.click('#clear')
+  await saved(first)
+  assert.equal(await stored(), 'Stale draft')
+  assert.equal(await warnsOnExit(first), false, 'A confirmed save clears the warning')
+  await second.click('#clear')
+  await second.waitForSelector('#modal[open]')
+  assert.equal(await stored(), 'Stale draft', 'Clearing a stale tab must not delete a newer copy')
+  const older = await tab()
+  const cleared = await tab()
+  await first.click('#clear')
+  await first.waitForFunction(() => document.querySelector('#saveState').textContent === 'Session only')
+  await cleared.click('#clear')
+  await cleared.waitForSelector('#modal[open]')
+  assert.ok(await warnsOnExit(cleared), 'Another tab deleted this unedited copy')
+  await cleared.close()
+  await older.fill('#direction', 'Still working')
+  await older.waitForSelector('#modal[open]')
+  assert.equal(await older.innerText('#modalTitle'), 'Another tab cleared the local copy')
+  assert.doesNotMatch(await older.innerText('#content'), /Reload/)
+  assert.equal(await stored(), '')
+  assert.ok(await warnsOnExit(older), 'Warn before losing unsaved edits')
+  const rescued = await download(older, () => older.locator('#content button.primary').click())
+  assert.ok(rescued.includes('Still working'))
+  assert.ok(await warnsOnExit(older), 'Starting an export cannot confirm a save')
+  await older.click('#close')
+  await older.fill('#direction', 'After backup')
+  assert.ok(await warnsOnExit(older))
+  // Let a user finish copying the brief before showing a pending conflict.
+  await first.click('#clear')
+  await saved(first)
+  const interrupted = await tab()
+  await interrupted.setInputFiles('#inputArt', fixture)
+  await interrupted.waitForSelector('#loaded')
+  await saved(interrupted)
+  await first.reload()
+  await first.waitForSelector('body[data-ready]')
+  await first.fill('#direction', 'Latest brief')
+  await saved(first)
+  await interrupted.click('#prepare')
+  await interrupted.waitForSelector('#modal[open] .handoffAction')
+  await interrupted.waitForFunction(() => document.querySelector('#saveState').textContent === 'Session only')
+  assert.ok(await interrupted.isVisible('.handoffAction'))
+  await interrupted.click('#close')
+  await interrupted.waitForSelector('#modal[open]')
+  assert.equal(await interrupted.innerText('#modalTitle'), 'Another tab has a newer copy')
+  assert.equal(await stored(true), 'Latest brief')
+  // A failed clear must leave autosave enabled and the previous copy intact.
+  const abortNextClear = () => first.evaluate(() => {
+    const remove = IDBObjectStore.prototype.delete
+    IDBObjectStore.prototype.delete = function () {
+      IDBObjectStore.prototype.delete = remove
+      this.transaction.abort()
+    }
+  })
+  await abortNextClear()
+  await first.click('#clear')
+  await first.waitForSelector('#toast:visible')
+  assert.equal(await first.innerText('#clear'), 'Clear local copy')
+  assert.equal(await first.innerText('#saveState'), 'Draft saved locally')
+  assert.equal(await warnsOnExit(first), false)
+  assert.equal(await stored(true), 'Latest brief')
+  // Trigger clear in the same turn as the edit, before the autosave timer can fire.
+  await abortNextClear()
+  await first.evaluate(() => {
+    const field = document.querySelector('#direction')
+    field.value = 'Pending edit'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    document.querySelector('#clear').click()
+  })
+  await first.waitForFunction(() => document.querySelector('#saveState').textContent.startsWith('Unsaved'))
+  await first.evaluate(() => dispatchEvent(new Event('pagehide')))
+  await delay(400)
+  assert.equal(await first.innerText('#saveState'), 'Unsaved · Save project file')
+  assert.ok(await warnsOnExit(first))
+  assert.equal(await first.inputValue('#direction'), 'Pending edit')
+  assert.equal(await stored(true), 'Latest brief')
+  await first.fill('#direction', 'After failed clear')
+  await saved(first)
+  assert.equal(await warnsOnExit(first), false)
+  assert.equal(await stored(true), 'After failed clear')
+  console.log('PASS · a failed clear distinguishes saved and pending drafts and the next edit recovers')
+  await tabs.close()
+  console.log('PASS · a second tab cannot silently replace the offline working copy')
+}
+
 async function onScreen(p, selector) {
   const b = p.locator(selector)
   await b.waitFor()
@@ -314,7 +499,7 @@ async function visit(p, compact) {
   assert.equal(await p.innerText('#lessonTitle'), 'Your turn')
   assert.match(await p.innerText('#lesson .spoken'), /first commission.*Artist self-review.*drawing and moving rig/)
   assert.match(await p.innerText('#lesson .spoken'), compact ? /Copy request/ : /Copy agent request/)
-  assert.match(await p.innerText('#lesson .coaching'), compact ? /PC library/ : /ZIP[\s\S]*Start Kanadeus.cmd/)
+  assert.match(await p.innerText('#lesson .coaching'), compact ? /PC library/ : /ZIP[\s\S]*(Start Kanadeus.cmd|start-kanadeus.sh)/)
   await shot('your-turn')
   await p.click('#lesson .setupAgent')
   await p.waitForSelector('#lesson', { state: 'hidden' })
@@ -449,6 +634,7 @@ try {
   await p.waitForSelector('#heading')
   await p.close()
   console.log('PASS · damaged offline draft preserved and backup opened')
+  await checkTabs()
   const single = await open(url('Studio.html'), 1366, 768)
   await single.evaluate(() => {
     const dataTransfer = new DataTransfer()
@@ -558,6 +744,8 @@ try {
   const viewingHeight = await single.evaluate(() => window.pinnedHeight)
   assert.ok(viewingHeight > 0, 'Measure a visible portrait at pin time')
   await single.waitForSelector('#pin:visible')
+  await onScreen(single, '#note')
+  await onScreen(single, '#post')
   assert.ok(
     await single.evaluate(() => {
       const pin = document.querySelector('#pin'),
@@ -662,6 +850,7 @@ try {
   await cropped.keyboard.press('Enter')
   await cropped.waitForSelector('#note:focus')
   await onScreen(cropped, '#note')
+  await onScreen(cropped, '#post')
   await cropped.setViewportSize({ width: 1366, height: 768 })
   await cropped.click('#hold')
   await cropped.waitForSelector('#crop:visible')
@@ -690,14 +879,56 @@ try {
   console.log('PASS · portrait feedback retains the exact detail across aspect ratios')
   const local = await serve({ root: path.join(library, 'orders'), port: 0 })
   server = local.server
-  const reopen = home => promisify(execFile)(process.execPath, [path.join(root, 'start.mjs'), '--open'], {
-    env: { ...process.env, KANADEUS_NO_OPEN: '1', KANADEUS_HOME: home, KANADEUS_PORT: String(server.address().port) },
+  const reopen = (home, folder = root, port = server.address().port, flags = []) => promisify(execFile)(process.execPath, [...flags, path.join(folder, 'start.mjs'), '--open'], {
+    env: { ...process.env, KANADEUS_NO_OPEN: '1', KANADEUS_HOME: home, KANADEUS_PORT: String(port) },
     windowsHide: true, timeout: 7000,
   })
+  if (process.platform === 'linux' && linux) {
+    const opened = path.join(library, 'opened.txt')
+    await runLauncher('xdg-open', 'echo "$1" > "$OPENED"', {
+      OPENED: opened, KANADEUS_NO_OPEN: '', KANADEUS_HOME: path.join(library, 'orders'), KANADEUS_PORT: String(server.address().port),
+    })
+    for (let i = 0; i < 40 && !fs.existsSync(opened); i++) await delay(50)
+    assert.equal(fs.readFileSync(opened, 'utf8').trim(), local.url)
+  }
+  // npm start has to open the same installation as the launcher beside it.
+  const source = path.resolve(import.meta.dirname, '..')
+  if (root === path.join(source, 'dist', process.platform === 'linux' ? 'linux' : 'windows')) {
+    const { stdout } = await promisify(execFile)(process.execPath, [path.join(source, 'scripts/start.mjs')], {
+      env: { ...process.env, KANADEUS_NO_OPEN: '1', KANADEUS_HOME: path.join(library, 'orders'), KANADEUS_PORT: String(server.address().port) },
+      windowsHide: true, timeout: 7000,
+    })
+    assert.match(stdout, /already running/)
+  }
   const second = await reopen(path.join(library, 'orders'))
   assert.match(second.stdout, /already running/)
   assert.ok(second.stdout.includes(local.url))
   await assert.rejects(reopen(path.join(library, 'another')), e => e.code === 1 && e.stderr.includes('KANADEUS_PORT'))
+  // Node resolves a junction for the module but not for the command line.
+  const linked = path.join(library, 'linked')
+  fs.symlinkSync(root, linked, 'junction')
+  try {
+    assert.match((await reopen(path.join(library, 'orders'), linked)).stdout, /already running/, 'Start from a linked folder')
+    assert.match((await reopen(path.join(library, 'orders'), linked, undefined, ['--preserve-symlinks-main'])).stdout,
+      /already running/, 'Preserving the entry path must still reopen the same library')
+  } finally {
+    fs.unlinkSync(linked)
+  }
+  const tools = path.join(library, 'linked tools')
+  fs.symlinkSync(path.resolve(import.meta.dirname, '../kit/tools'), tools, 'junction')
+  try {
+    for (const [file, hint] of [['bundle.mjs', /Run the rig command first/], ['cutout.mjs', /npm run cutout/]]) {
+      const cli = spawnSync(process.execPath, [path.join(tools, file), ...(file === 'bundle.mjs' ? [library] : [])],
+        { encoding: 'utf8', windowsHide: true })
+      assert.equal(cli.status, 1)
+      assert.match(cli.stderr, hint)
+    }
+  } finally {
+    fs.unlinkSync(tools)
+  }
+  for (const invalid of ['"4317"', '  ', '1e3', '65536'])
+    await assert.rejects(reopen(path.join(library, 'orders'), root, invalid), e =>
+      e.code === 1 && /KANADEUS_PORT.*without quotes/.test(e.stderr) && !e.stderr.includes('    at '))
   console.log('PASS · repeat launch returns to the same installation and refuses a different library')
   const mobile = await open(local.url, 375, 812)
   await visit(mobile, true)
@@ -1023,6 +1254,8 @@ async function checkJourney(url, painting, layers) {
   assert.match(await p.innerText('#takeCheck'), /test motion.*below the guide/)
   assert.match(await p.innerText('#inventoryInfo'), /1 rig part · 1 control/)
   await p.click('#requestChanges')
+  await onScreen(p, '#note')
+  await onScreen(p, '#post')
   await p.fill('#note', 'More time on the turn')
   await p.click('#post')
   await p.waitForSelector('#finishActions #brief')
@@ -1105,7 +1338,9 @@ async function checkJourney(url, painting, layers) {
 // Synthetic portable project at step nine. An unclear expression should point
 // the client back to the facial artist without forcing a revision.
 async function checkMotionReview(painting, layers, model) {
-  const p = await open(url('Studio.html'), 1366, 810)
+  const tabs = await browser.newContext({ viewport: { width: 1366, height: 810 } })
+  const tab = () => open(url('Studio.html'), 1366, 810, tabs, true)
+  const p = await open(url('Studio.html'), 1366, 810, tabs)
   const job = initial()
   job.fields.workflow = 'studio'
   job.order = orderFrom(job.fields)
@@ -1223,6 +1458,27 @@ async function checkMotionReview(painting, layers, model) {
   await p.click('#leaveLab')
   assert.equal(await p.getAttribute('#follow', 'aria-pressed'), 'false')
   await p.click('#follow')
+  // The first drag must hold its place, although it stops the idle motion.
+  assert.equal(await p.getAttribute('#idle', 'aria-pressed'), 'true')
+  assert.equal(await p.locator('#scrub').evaluate((el) => {
+    el.value = 5
+    el.dispatchEvent(new Event('input'))
+    return el.value
+  }), '5', 'The timeline jumped')
+  await p.click('#idle')
+  // Exercise the user path as well as the synthetic input event.
+  const slider = p.locator('#scrub')
+  const track = await slider.boundingBox()
+  await slider.click({ position: { x: track.width / 2, y: track.height / 2 } })
+  const halfway = +await slider.inputValue()
+  assert.ok(Math.abs(halfway - 5) < .16, 'The first pointer seek stopped at ' + halfway)
+  assert.equal(await p.getAttribute('#idle', 'aria-pressed'), 'false')
+  await slider.press('ArrowRight')
+  assert.equal(+await slider.inputValue(), +(halfway + .01).toFixed(2))
+  assert.equal(await p.innerText('#timer'), '0:' + (halfway + .01).toFixed(2).padStart(5, '0'))
+  await p.screenshot({ path: path.join(library, 'scrub.png') })
+  console.log('PASS · first idle timeline input, real pointer seek and keyboard step', halfway)
+  await p.click('#idle')
   await p.click('#play')
   assert.equal(await p.getAttribute('#idle', 'aria-pressed'), 'false')
   assert.equal(await p.getAttribute('#follow', 'aria-pressed'), 'false')
@@ -1243,8 +1499,25 @@ async function checkMotionReview(painting, layers, model) {
     name: 'delivery.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(reply('delivery', 10, 'facial.iki'))),
   })
+  await p.waitForSelector('#acceptRig')
+  await p.waitForFunction(() => document.querySelector('#saveState').textContent === 'Draft saved locally')
+  const pending = await tab()
   await p.click('#acceptRig')
   await p.waitForSelector('#exportProject')
-  await p.close()
+  await pending.click('#acceptRig')
+  await pending.waitForSelector('#modal[open]')
+  assert.equal(await pending.innerText('#modalTitle'), 'Another tab has a newer copy')
+  assert.ok(await warnsOnExit(pending), 'A rejected acceptance leaves the old draft in this tab')
+  assert.ok(await pending.isVisible('#acceptRig'), 'A rejected save must not mark a rig as accepted')
+  const accepted = await tab()
+  await p.click('#reopenReview')
+  await p.waitForSelector('#acceptRig')
+  await accepted.click('#reopenReview')
+  await accepted.waitForSelector('#modal[open]')
+  assert.equal(await accepted.innerText('#modalTitle'), 'Another tab has a newer copy')
+  assert.ok(await warnsOnExit(accepted), 'A rejected reopen leaves the accepted version in this tab')
+  assert.ok(await accepted.isVisible('#exportProject'), 'A rejected save must not reopen an accepted rig')
+  await tabs.close()
+  console.log('PASS · stale tabs cannot silently finish or reopen a rig')
   console.log('PASS · guided motion review, specialist routing, approval and final delivery')
 }

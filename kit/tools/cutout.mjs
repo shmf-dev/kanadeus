@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { checkBudget, checkSize } from '../src/rig.js'
 import { decode, encode } from './pixels.mjs'
+import { started } from './entry.mjs'
 
 const digest = (data) => createHash('sha256').update(data).digest('hex')
 const validName = (id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id)
@@ -144,7 +144,7 @@ export function saveProof(dir, result) {
   fs.writeFileSync(path.join(dir, 'painting.png'), result.painting)
   fs.writeFileSync(path.join(dir, 'flattened.png'), result.flattened)
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (started(import.meta.url)) {
   const [root, out] = process.argv.slice(2)
   if (!root || !out) throw Error('Use npm run cutout -- parts-01 proof-01')
   const result = cutout(root)

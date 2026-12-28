@@ -1,4 +1,5 @@
 import { poseLinks } from '../src/links.js'
+import { started } from './entry.mjs'
 import { build } from 'esbuild'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,7 +33,7 @@ export async function pack(dir, modelText, title) {
     '\n-->'
   fs.writeFileSync(path.join(dir, 'index.html'), final)
 }
-if (path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (started(import.meta.url)) {
   const folder = process.argv[2] || 'out'
   const file = fs.readdirSync(folder).find((s) => s.endsWith('.iki'))
   if (!file) throw Error('Run the rig command first.')
