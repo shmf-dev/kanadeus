@@ -94,6 +94,8 @@ Choose **Inspect rig** to try the character’s motions and expressions. Drag a 
 
 When you like the rig, choose **Accept & finish**, then **Export project** or **New commission**. Choose **Reopen review** to revisit your decision. **Save project file** downloads a portable `.kanadeus` project with your takes and notes. Back up the editable work folder separately.
 
+When a painting came with its layers, **Export** also offers **Save layered PSD** for GIMP and other editors that read PSD. Closed eyelids and other alternate drawings are included but hidden. The rig’s motion is not in the file.
+
 ## A little note from Linaqruf
 
 I started Kanadeus because I wanted to see a character I loved come to life. I hope you get to feel that too, even if it starts with a single blink.

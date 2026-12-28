@@ -7,6 +7,7 @@ import { execFile, spawnSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { checkStorage } from './storage.mjs'
+import { checkPsd } from './psd.mjs'
 import { configuredPort } from '../local/server.mjs'
 import { initial, orderFrom, bundle, digest } from '../src/project.js'
 import { chromium } from 'playwright-core'
@@ -1068,6 +1069,7 @@ try {
   console.log(
     'PASS · interrupted delivery stays pending, retries once and reopens with the correct take'
   )
+  await checkPsd(await open(url('Studio.html'), 1366, 768), png)
   await checkFork(client, readJSON)
   await checkConflict(local.url)
   await checkJourney(local.url, painting, layers)

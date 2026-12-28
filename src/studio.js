@@ -8,6 +8,7 @@ import { welcome } from './lesson.js'
 import { showInventory, compareDetails } from './inspect.js'
 import { showBrief } from './brief.js'
 import { notesZip } from './handoff.js'
+import { savePsd } from './psd.js'
 import * as stage from './stage.js'
 import {
   initial,
@@ -521,12 +522,30 @@ function acceptedPainting() {
     job.takes.slice(0, index).findLast(t => t.kind === 'drawing') || drawings[0]
   return match ? [action('Save ' + match.name, () => getAsset(match))] : []
 }
+// The rig on screen goes with the painting before it, and a painting with the
+// newest rig made from it.
+function layered() {
+  const { takes } = job
+  const at = takes.indexOf(selected)
+  const next = takes.findIndex((t, i) => i > at && t.kind === 'drawing')
+  const painting = selected.kind === 'rig' ? takes.slice(0, at).findLast((t) => t.kind === 'drawing') : selected
+  const rig = selected.kind === 'rig' ? selected :
+    takes.slice(at + 1, next < 0 ? undefined : next).findLast((t) => t.kind === 'rig')
+  if (!painting?.layers) return []
+  return [action('Save layered PSD', async () => {
+    const { blob, order } = await savePsd(painting, rig && JSON.parse(rig.data))
+    download(painting.name.replace(/(\.layers)?\.[^.]*$/, '') + '.psd', blob)
+    if (order === 'file')
+      $('content').append(tag('p', 'This painting does not say how its layers stack. Check their order in your editor.'))
+  })]
+}
 $('download').onclick = () =>
   modal(
     job.accepted ? 'Export project' : 'Export review',
     'Save a .kanadeus file to reopen the review, takes and notes. Keep the working folder too for editable layers, rig source and scripts.',
     action('Save project file', save, 'primary'),
     action('Save ' + selected.name, () => getAsset(selected)),
+    ...layered(),
     ...acceptedPainting(),
     ...(job.notes.length
       ? [action('Save notes and pins (.zip)', () => download('Notes.zip', notesZip(notesText(), job.notes)))]

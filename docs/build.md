@@ -24,6 +24,7 @@ The build writes both ZIPs and their SHA-256 checksums to `dist/`. Open `Studio.
 | [intake.js](../src/intake.js) and [brief.js](../src/brief.js) | Turn form choices into an assignment for the client to share |
 | [stage.js](../src/stage.js) and [inspect.js](../src/inspect.js) | Play a take, place a pin and compare painting details |
 | [rig-preview.js](../src/rig-preview.js) | Play idle motion and let clients try gestures, expressions and poses without editing a take |
+| [psd.js](../src/psd.js) | Write a painting's layers as a PSD, stacked and masked like its rig |
 | [progress.js](../src/progress.js) | Show the reported phase or guided role and the PC library’s elapsed agent time |
 | [review.js](../src/review.js) | Show the current step, next action and history for the chosen workspace |
 | [previews.js](../src/previews.js) | Show agent previews on the stage without creating takes or moving review pins |
