@@ -18,6 +18,8 @@
   noto-fonts-color-emoji,
   adwaita-icon-theme,
   hicolor-icon-theme,
+  # Graphics driver for systems other than NixOS.
+  driver ? null,
 }:
 
 let
@@ -123,6 +125,7 @@ let
       adwaita-icon-theme
       hicolor-icon-theme
     ];
+    runtimeEnv.KANADEUS_DRIVER = lib.optionalString (driver != null) "${driver}";
     text = builtins.readFile ./common.sh + builtins.readFile ./jail.sh;
   };
 

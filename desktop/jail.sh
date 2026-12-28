@@ -37,7 +37,11 @@ for name in LANG LC_ALL TZ; do
 done
 
 # Graphics devices and the driver chosen by NixOS. Nothing else from /dev or /sys.
-args+=(--ro-bind-try /run/opengl-driver /run/opengl-driver --dev-bind-try /dev/dri /dev/dri)
+# Other distributions keep their driver where Nix programs cannot use it, so the
+# portable package brings its own.
+driver=/run/opengl-driver
+[ -e "$driver" ] || driver=${KANADEUS_DRIVER:-$driver}
+args+=(--ro-bind-try "$driver" /run/opengl-driver --dev-bind-try /dev/dri /dev/dri)
 for device in /dev/nvidia[0-9]* /dev/nvidiactl /dev/nvidia-modeset /dev/nvidia-uvm; do
   [ ! -e "$device" ] || args+=(--dev-bind "$device" "$device")
 done

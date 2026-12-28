@@ -1,10 +1,11 @@
 # Desktop prototype for NixOS
 
-An experimental Electron window for the PC library. The Windows and Linux downloads do not use it. It needs Nix with flakes and unprivileged user namespaces, which NixOS enables by default.
+An experimental Electron window for the PC library. The Windows and Linux downloads do not use it. It needs Nix with flakes and unprivileged user namespaces, which NixOS enables by default. Other distributions are untested.
 
 ```sh
 nix run .            # open the studio
 nix run .#agent -- claude   # let an agent work on the waiting commission
+nix run .#portable   # the same studio with its own Mesa driver, for other distributions
 nix run .#test       # run the isolation and workflow checks on a virtual display
 nix develop          # Node.js 24, Electron and Chromium for the agent tools
 ```

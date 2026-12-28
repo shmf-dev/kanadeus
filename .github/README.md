@@ -32,6 +32,20 @@ nix run github:shmf-dev/kanadeus/desktop
 
 The first start downloads Electron and builds the studio, so it takes a while. Then choose **Learn with Kanade** for the lesson. It needs no account, agent or art of your own.
 
+### On other distributions
+
+Untested so far. Install Nix, then use the portable version. It brings its own Mesa graphics driver, about 900 MB more, because Nix programs cannot use the one from your distribution.
+
+```sh
+nix run github:shmf-dev/kanadeus/desktop#portable
+```
+
+- Mesa covers Intel and AMD graphics. NVIDIA's own driver is not supported here.
+- The sandbox needs unprivileged user namespaces. Recent Ubuntu versions restrict them by default.
+- Agents must be installed with Nix too.
+
+If you try it, [tell us how it went](https://github.com/shmf-dev/kanadeus/issues).
+
 ## Install it on NixOS
 
 Add the fork to the inputs of your system flake.

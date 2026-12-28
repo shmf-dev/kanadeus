@@ -15,6 +15,7 @@
     {
       packages = each (pkgs: rec {
         kanadeus = pkgs.callPackage ./desktop/package.nix { };
+        portable = kanadeus.override { driver = pkgs.mesa; };
         test = pkgs.callPackage ./desktop/test.nix { inherit kanadeus agent; };
         agent = pkgs.callPackage ./desktop/agent.nix { inherit kanadeus; };
         default = kanadeus;
